@@ -103,3 +103,43 @@ export function parseCf(text) {
   const data = JSON.parse(cleaned);
   return data && typeof data === "object" && "result" in data && !Array.isArray(data) ? data.result : data;
 }
+
+// ---- looking at the live site from the outside ----
+import https from "node:https";
+import { Resolver } from "node:dns/promises";
+
+// A computer that asks for a brand-new hostname a moment too early remembers "no such name" for a while.
+// So the checks ask public DNS servers directly instead of the computer's own, and work straight away.
+const publicDns = new Resolver({ timeout: 4000, tries: 2 });
+publicDns.setServers(["1.1.1.1", "8.8.8.8"]);
+
+/** One request, redirects not followed. Returns { status, location } or { status: 0, error }. */
+export async function probe(url, { method = "GET", headers = {} } = {}) {
+  const target = new URL(url);
+  let address;
+  try {
+    [address] = await publicDns.resolve4(target.hostname);
+  } catch {
+    address = null;
+  }
+  if (!address) return { status: 0, location: "", error: "NO_DNS_YET" };
+  return new Promise((resolve) => {
+    const request = https.request(
+      { host: address, servername: target.hostname, port: 443, path: target.pathname + target.search, method, headers: { ...headers, host: target.hostname, "content-length": 0 }, timeout: 10000 },
+      (response) => {
+        response.resume();
+        resolve({ status: response.statusCode, location: String(response.headers.location ?? "") });
+      },
+    );
+    request.on("timeout", () => request.destroy(new Error("TIMEOUT")));
+    request.on("error", (error) => resolve({ status: 0, location: "", error: error.code ?? error.message }));
+    request.end();
+  });
+}
+
+/** Plain words for a probe that could not connect. */
+export function explain(result) {
+  if (result.error === "NO_DNS_YET") return "the address does not exist in DNS yet";
+  if (/CERT|SSL|TLS|EPROTO|ALERT/i.test(result.error ?? "")) return "the certificate is not ready yet";
+  return result.error ?? `status ${result.status}`;
+}

@@ -133,10 +133,13 @@ It reads `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` and `ALLOWED_EMAIL
 
 ## Good to know
 
-- **Tested how:** the token check and the setup plan have automated tests, the Worker builds, and the setup
-  script's plan mode has been run against a real account. A full first-time `npm run setup` on a brand-new
-  hostname has not been exercised end to end yet: if it stops, it says why, and it never deploys before the
-  sign-in wall exists. Please open an issue if you hit a snag.
+- **Tested how:** the token check and the setup plan have automated tests. A full first-time `npm run setup`
+  was run on a real account and a brand-new hostname: it created the sign-in wall, deployed, and `npm run doctor`
+  passed every check. Signing in through the browser on that test site was not exercised; the same check code
+  runs behind sign-in on another live site.
+- **"Site can't be found" right after setup:** if your computer looked the address up a moment before it existed,
+  it remembers "no such name" for a few minutes. It clears by itself; your phone will already work. The setup and
+  doctor checks ask public DNS directly, so they are not affected.
 - A brand-new hostname can take a few minutes to get its certificate. Setup waits a minute, then tells you to run
   `npm run doctor`.
 - Service tokens (machine-to-machine) are refused by the Worker on purpose: it wants a person's email.

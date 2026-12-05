@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks a deployed site from the outside, as a stranger would see it. Changes nothing.
 import { readFile } from "node:fs/promises";
-import { loadConfig } from "./lib.mjs";
+import { loadConfig, probe, explain } from "./lib.mjs";
 
 const loaded = await loadConfig();
 if (loaded.problems) {
@@ -21,24 +21,21 @@ const report = (ok, text) => {
   console.log(`${ok ? "ok  " : "FAIL"}  ${text}`);
   if (!ok) failed++;
 };
-const probe = async (url, init) => {
-  try {
-    const r = await fetch(url, { redirect: "manual", ...init });
-    return { status: r.status, location: r.headers.get("location") ?? "" };
-  } catch (error) {
-    return { status: 0, location: "", error: error.cause?.code ?? error.message };
-  }
-};
 const walled = (r) => r.status === 302 && r.location.startsWith(`https://${team}/`);
 
+const first = await probe(`https://${hostname}/`);
+if (!first.status) {
+  console.log(`Could not reach https://${hostname} yet: ${explain(first)}.\nNothing can be said about it until it answers. A new hostname can take a few minutes; run this again then.`);
+  process.exit(2);
+}
 for (const path of ["/", "/api/me", "/site.js", "/does-not-exist"]) {
   const r = await probe(`https://${hostname}${path}`);
-  report(walled(r), `${path} sends a signed-out visitor to the sign-in page${walled(r) ? "" : ` (got ${r.status || r.error} ${r.location.split("?")[0]})`}`);
+  report(walled(r), `${path} sends a signed-out visitor to the sign-in page${walled(r) ? "" : ` (${r.status ? `got ${r.status} ${r.location.split("?")[0]}` : explain(r)})`}`);
 }
 const post = await probe(`https://${hostname}/api/me`, { method: "POST" });
-report(walled(post) || post.status === 401 || post.status === 403, `a signed-out POST gets nothing (${post.status || post.error})`);
+report(walled(post) || post.status === 401 || post.status === 403, `a signed-out POST gets nothing (${post.status || explain(post)})`);
 const forged = await probe(`https://${hostname}/api/me`, { headers: { "Cf-Access-Jwt-Assertion": "a.b.c", "Cf-Access-Authenticated-User-Email": "admin@example.com" } });
-report(walled(forged) || forged.status === 401 || forged.status === 403, `made-up sign-in headers are not believed (${forged.status || forged.error})`);
+report(walled(forged) || forged.status === 401 || forged.status === 403, `made-up sign-in headers are not believed (${forged.status || explain(forged)})`);
 
 console.log(`\nAlso check by hand: in the Cloudflare dashboard, Workers & Pages > ${name} > Settings > Domains & Routes should list only ${hostname}, with workers.dev and Preview URLs off.`);
 console.log(failed ? `\n${failed} check(s) failed. The site may be open: do not put anything private on it until these pass.` : `\nAll checks passed.`);

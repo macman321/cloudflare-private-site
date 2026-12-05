@@ -10,7 +10,7 @@
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf } from "./lib.mjs";
+import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf, probe, explain } from "./lib.mjs";
 
 const run = promisify(execFile);
 const planOnly = process.argv.includes("--check");
@@ -109,21 +109,17 @@ try {
 step(4, "Checking that a signed-out visitor is stopped");
 let closed = false;
 let last = "";
-for (let attempt = 0; attempt < 12 && !closed; attempt++) {
+for (let attempt = 0; attempt < 24 && !closed; attempt++) {
   if (attempt) await new Promise((r) => setTimeout(r, 5000));
-  try {
-    const response = await fetch(`https://${config.hostname}/`, { redirect: "manual" });
-    const target = response.headers.get("location") ?? "";
-    last = `${response.status} ${target.split("?")[0]}`;
-    closed = response.status === 302 && target.startsWith(`https://${teamDomain}/`);
-  } catch (error) {
-    last = error.cause?.code ?? error.message; // the certificate for a new hostname can take a minute
-  }
+  const result = await probe(`https://${config.hostname}/`);
+  last = result.status ? `${result.status} ${result.location.split("?")[0]}` : explain(result);
+  closed = result.status === 302 && result.location.startsWith(`https://${teamDomain}/`);
 }
 if (closed) {
   say(`   Yes: https://${config.hostname} sends signed-out visitors to your sign-in page.`);
   say(`\nDone. Open https://${config.hostname} and sign in with an allowed email.`);
+  say(`If your browser says the site cannot be found, that is this computer remembering the moment before the address existed. It clears by itself within a few minutes (or try from your phone).`);
 } else {
-  say(`   Could not confirm yet (last answer: ${last}). A new hostname can take a few minutes. Check again with:  npm run doctor`);
+  say(`   Could not confirm yet (${last}). A new hostname can take a few minutes. Check again with:  npm run doctor`);
   process.exitCode = 2;
 }
