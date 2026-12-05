@@ -1,0 +1,105 @@
+// Shared by setup and check: reading site.config.json and working out the plan. No network, no side effects.
+import { readFile } from "node:fs/promises";
+
+const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
+const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const DURATION = /^\d+(m|h)$/;
+
+/** Returns { config } or { problems: string[] } with messages that say how to fix each one. */
+export function validateConfig(raw) {
+  const problems = [];
+  const c = raw && typeof raw === "object" ? raw : {};
+  const name = String(c.name ?? "").trim();
+  const hostname = String(c.hostname ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const allowedEmails = (Array.isArray(c.allowedEmails) ? c.allowedEmails : []).map((e) => String(e).trim().toLowerCase()).filter(Boolean);
+  const allowedEmailDomains = (Array.isArray(c.allowedEmailDomains) ? c.allowedEmailDomains : []).map((d) => String(d).trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  const sessionDuration = String(c.sessionDuration ?? "24h").trim();
+
+  if (!NAME.test(name)) problems.push(`"name" must be lowercase letters, digits and dashes (for example "my-private-site"). It becomes the Worker's name.`);
+  if (!HOST.test(hostname)) problems.push(`"hostname" must be a full hostname on a domain in your Cloudflare account (for example "notes.example.com").`);
+  else if (hostname.endsWith(".example.com") || hostname === "example.com") problems.push(`"hostname" is still the example value. Put your own, for example "notes.yourdomain.com".`);
+  for (const email of allowedEmails) {
+    if (!EMAIL.test(email)) problems.push(`"${email}" in "allowedEmails" is not an email address.`);
+    else if (email.endsWith("@example.com")) problems.push(`"allowedEmails" still has the example address. Put the email you sign in with.`);
+  }
+  for (const domain of allowedEmailDomains) if (!HOST.test(domain)) problems.push(`"${domain}" in "allowedEmailDomains" is not a domain (use the form "yourcompany.com").`);
+  if (allowedEmails.length === 0 && allowedEmailDomains.length === 0) problems.push(`Nobody is allowed in. Add at least one address to "allowedEmails".`);
+  if (!DURATION.test(sessionDuration)) problems.push(`"sessionDuration" must look like "24h", "720h" or "30m".`);
+  if (hostname.split(".").length > 3 && HOST.test(hostname)) {
+    // Not an error (some domains have two-part endings), but worth a warning the caller can show.
+  }
+  return problems.length ? { problems } : { config: { name, hostname, allowedEmails, allowedEmailDomains, sessionDuration } };
+}
+
+export async function loadConfig(path = "site.config.json") {
+  let text;
+  try {
+    text = await readFile(path, "utf8");
+  } catch {
+    return { problems: [`There is no ${path} yet. Copy site.config.example.json to ${path} and fill it in.`] };
+  }
+  try {
+    return validateConfig(JSON.parse(text));
+  } catch (error) {
+    return { problems: [`${path} is not valid JSON (${error.message}). Check for a missing quote or comma.`] };
+  }
+}
+
+/** The Access application to create. Who is allowed is spelled out here and again inside the Worker. */
+export function accessApplication(config) {
+  return {
+    name: `${config.name} (${config.hostname})`,
+    domain: config.hostname,
+    type: "self_hosted",
+    session_duration: config.sessionDuration,
+    app_launcher_visible: false,
+    auto_redirect_to_identity: false,
+    http_only_cookie_attribute: true,
+    same_site_cookie_attribute: "lax",
+    policies: [
+      {
+        name: "Allowed people",
+        decision: "allow",
+        precedence: 1,
+        include: [
+          ...config.allowedEmails.map((email) => ({ email: { email } })),
+          ...config.allowedEmailDomains.map((domain) => ({ email_domain: { domain } })),
+        ],
+      },
+    ],
+  };
+}
+
+/** The Wrangler settings. workers.dev and preview links are off so Access cannot be walked around. */
+export function wranglerConfig(config, { teamDomain, aud, compatibilityDate }) {
+  return {
+    name: config.name,
+    main: "src/worker.js",
+    compatibility_date: compatibilityDate,
+    workers_dev: false,
+    preview_urls: false,
+    routes: [{ pattern: config.hostname, custom_domain: true }],
+    assets: { directory: "./public", binding: "ASSETS", run_worker_first: true },
+    observability: { enabled: true },
+    vars: {
+      ACCESS_TEAM_DOMAIN: teamDomain,
+      ACCESS_AUD: aud,
+      ALLOWED_EMAILS: config.allowedEmails.join(","),
+      ALLOWED_EMAIL_DOMAINS: config.allowedEmailDomains.join(","),
+    },
+  };
+}
+
+/** "notes.team.example.co.uk" -> ["notes.team.example.co.uk", "team.example.co.uk", "example.co.uk", "co.uk"] */
+export function zoneCandidates(hostname) {
+  const parts = hostname.split(".");
+  return parts.slice(0, -1).map((_, i) => parts.slice(i).join(".")).filter((name) => name.includes("."));
+}
+
+/** cf prints a "result_info: {...}" line before the JSON for lists. */
+export function parseCf(text) {
+  const cleaned = String(text).replace(/^result_info:.*\n/, "").trim();
+  const data = JSON.parse(cleaned);
+  return data && typeof data === "object" && "result" in data && !Array.isArray(data) ? data.result : data;
+}

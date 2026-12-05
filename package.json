@@ -1,0 +1,17 @@
+{
+  "name": "cloudflare-private-site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A private website on Cloudflare in five minutes: fill in one config file, run one command. Cloudflare Access in front, and the Worker checks the sign-in itself.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "check": "node scripts/setup.mjs --check",
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "deploy": "npx wrangler deploy",
+    "dev": "npx wrangler dev",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" }
+}

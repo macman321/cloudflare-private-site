@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+
+# Yours: names your people and your site. Never commit these.
+site.config.json
+wrangler.jsonc
+.wrangler/
+.dev.vars
+.env
+.env.*

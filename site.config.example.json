@@ -1,0 +1,7 @@
+{
+  "name": "my-private-site",
+  "hostname": "notes.example.com",
+  "allowedEmails": ["you@example.com"],
+  "allowedEmailDomains": [],
+  "sessionDuration": "24h"
+}
