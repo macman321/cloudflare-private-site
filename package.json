@@ -11,7 +11,9 @@
     "doctor": "node scripts/doctor.mjs",
     "deploy": "npx wrangler deploy",
     "dev": "npx wrangler dev",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "skill:sync": "node scripts/sync-skill.mjs",
+    "skill:check": "node scripts/sync-skill.mjs --check"
   },
   "engines": { "node": ">=20" }
 }
