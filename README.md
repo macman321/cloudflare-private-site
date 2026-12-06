@@ -52,7 +52,7 @@ Open `site.config.json` and fill it in:
 {
   "name": "my-private-site",
   "hostname": "notes.yourdomain.com",
-  "allowedEmails": ["you@yourdomain.com", "partner@gmail.com"],
+  "allowedEmails": ["you@yourdomain.com", "partner@example.org"],
   "allowedEmailDomains": [],
   "sessionDuration": "24h"
 }
@@ -118,6 +118,32 @@ npm test
 runs the tests for the token check: forged, expired, wrong-application and look-alike-domain tokens are all
 refused.
 
+## Use it from your agent (OpenClaw)
+
+This repository is also an agent skill, so an [OpenClaw](https://openclaw.ai) agent (or any agent that reads
+`SKILL.md` files, such as Claude Code) can do the steps above with you.
+
+```sh
+openclaw skills install @macman321/private-site               # from ClawHub
+openclaw skills install git:macman321/cloudflare-private-site # or straight from this repository
+```
+
+Then ask, for example:
+
+> Put the site in ~/sites/family-notes behind a login at notes.mydomain.com. Only me@mydomain.com and
+> partner@example.org may open it.
+
+The agent checks that `cf` and Wrangler are signed in, asks for anything you did not say (it never guesses an
+email address), makes a site folder, runs `npm run check` and shows you the plan. **It runs `npm run setup` only
+after you say yes to that plan**, then runs `npm run doctor` and reports each check; it does not call the site
+private until doctor passes. It will not weaken the Worker's check, switch on `workers.dev` or preview links,
+or change an existing Access application's policies unless you tell it to. Taking the site down is also only on
+your word.
+
+The skill is [`openclaw-skill/SKILL.md`](openclaw-skill/SKILL.md) with one helper script that only reads from
+Cloudflare. The `SKILL.md` and `scripts/private-site.sh` at the top of the repository are copies, kept in step
+by `npm run skill:sync`; `npm test` fails if they differ.
+
 ## Use just the check in your own Worker
 
 [`src/access.js`](src/access.js) has no dependencies. Copy it and:
@@ -137,6 +163,10 @@ It reads `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` and `ALLOWED_EMAIL
   was run on a real account and a brand-new hostname: it created the sign-in wall, deployed, and `npm run doctor`
   passed every check. Signing in through the browser on that test site was not exercised; the same check code
   runs behind sign-in on another live site.
+- **The agent skill, tested how:** its helper and the wording of its rules have automated tests (with stand-ins
+  for `cf` and `npx`). By hand: the read-only requirements check, making a site folder from the pinned commit,
+  and `npm run check` stopping on a made-up hostname. Not tried: an agent using the skill in a real chat, or a
+  setup, doctor run or take-down driven through the skill.
 - **"Site can't be found" right after setup:** if your computer looked the address up a moment before it existed,
   it remembers "no such name" for a few minutes. It clears by itself; your phone will already work. The setup and
   doctor checks ask public DNS directly, so they are not affected.
