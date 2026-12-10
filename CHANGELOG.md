@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1
+
+- Wrangler is pinned to 4.172.1 (`devDependencies` + `package-lock.json`) and only run from the site folder's
+  `npm ci` install; nothing uses `npx` or downloads Wrangler on the fly. The skill's requirements check no longer
+  installs or runs a downloaded Wrangler.
+- Every change shows a plan first and needs `--yes`: `npm run setup`, `npm run deploy`, the new `npm run teardown`
+  (deletes the Worker, declared in the skill), and the helper's `new <folder>`.
+- SKILL.md: version and a `touches` block in its metadata (what it changes on Cloudflare, no tokens handled),
+  a table of each action and its gate, and clearer wording of the "report private only after doctor" rule.
+
 ## 0.1.0
 
 First release: Worker with in-Worker Cloudflare Access verification and an email allow-list, one-file

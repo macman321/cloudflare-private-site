@@ -1,8 +1,9 @@
 ---
 name: private-site
-description: Put a static site behind a sign-in on the user's own Cloudflare domain. Shows the plan and waits for a yes before it creates anything.
+description: Put a static site behind a sign-in on the user's Cloudflare domain, or take one down. Shows a plan and waits for a yes before any change.
+version: 0.1.1
 homepage: https://github.com/macman321/cloudflare-private-site
-metadata: {"openclaw": {"emoji": "🔒", "homepage": "https://github.com/macman321/cloudflare-private-site", "os": ["darwin", "linux"], "requires": {"bins": ["node", "git", "cf"]}}}
+metadata: {"openclaw": {"emoji": "🔒", "homepage": "https://github.com/macman321/cloudflare-private-site", "os": ["darwin", "linux"], "requires": {"bins": ["node", "npm", "git", "cf"]}}, "touches": {"cloudflare": "The user's own account, through their own browser sign-ins to cf and Wrangler: creates one Access application, deploys one Worker with one custom-domain hostname (which adds its DNS name), republishes it, and deletes that Worker on request. Every one of these needs a shown plan and the user's yes.", "credentials": "None handled by the skill: it never asks for, reads, prints or stores an API token or password.", "local": "A new site folder the user picks, Wrangler 4.172.1 installed there by npm ci from package-lock.json, and a template cache in ~/.cache/private-site (git, one pinned commit).", "network": "github.com (template), registry.npmjs.org (npm ci), the Cloudflare API via cf and Wrangler, and the site's own hostname (doctor)."}}
 ---
 
 # A private site on Cloudflare
@@ -18,20 +19,34 @@ Cloudflare Worker that serves the user's static files on their hostname, with tw
 2. **The Worker checks again**: it verifies the signed token Access attaches to every request and checks the
    email against its own list. If Access is ever removed or misconfigured, the site serves nothing.
 
-Setting it up creates things in the user's Cloudflare account that face the internet: an Access application, a
-Worker, and a DNS name for it. So this skill has one firm order: **requirements, questions, plan, the user's
-yes, setup, proof.** Never skip or reorder those.
+## What this skill can change, and the gate in front of each
+
+Everything runs on the user's own computer with their own sign-ins (`cf auth login`, `npm run wrangler -- login`,
+both in their browser). The skill handles no API tokens or passwords.
+
+| Action | What changes | Plan shown by | Done (after the user's yes) by |
+| --- | --- | --- | --- |
+| Make a site folder | Files on this computer; Wrangler 4.172.1 installed into it from `package-lock.json` | `private-site.sh new <folder>` | `private-site.sh new <folder> --yes`, then `npm ci` |
+| Set up | Creates an Access application, deploys a Worker on the hostname (adds its DNS name) | `npm run check` | `npm run setup -- --yes` |
+| Publish changed pages | Replaces the live Worker and files | `npm run deploy` | `npm run deploy -- --yes` |
+| Take it down | Deletes the Worker and its hostname | `npm run teardown` | `npm run teardown -- --yes` |
+
+Without `--yes` each of these prints its plan and changes nothing. Pass `--yes` only after the user has seen that
+plan in this conversation and said yes to it. Wrangler is only ever run from the site folder, at the pinned version
+(`npm run ...`); the skill never fetches Wrangler from the registry on the fly.
+
+So the order is always: **requirements, questions, plan, the user's yes, the change, proof.**
 
 ## Hard rules
 
-- **Never run `npm run setup` until the user has seen the plan from `npm run check` in this conversation and
-  said yes to it.** A request such as "make me a private site" is not that yes. If the config changes after the
-  yes, show the new plan and ask again.
+- **Never run `npm run setup -- --yes` until the user has seen the plan from `npm run check` in this conversation
+  and said yes to it.** A request such as "make me a private site" is not that yes. If the config changes after
+  the yes, show the new plan and ask again. The same holds for `deploy -- --yes` and `teardown -- --yes`.
 - **Never guess or add an email address.** Use exactly the addresses and domains the user gave. Do not add
   the account's own email, the user's other addresses, or anyone "who probably needs it". If none was given,
   ask.
-- **Never tell the user the site is private until `npm run doctor` has passed every check.** If doctor fails or
-  cannot reach the site, stop, report each line as it printed it, and do not put anything private on the site.
+- **Report the site as private only after `npm run doctor` has passed every check.** If doctor fails or cannot
+  reach the site, stop, report each line as it printed it, and do not put anything private on the site.
 - **Never weaken the Worker's check.** Do not edit `src/access.js`, do not edit the sign-in check in
   `src/worker.js`, do not add routes that answer before the check.
 - **Never switch on the `workers.dev` address or preview links** (`workers_dev` and `preview_urls` stay `false`),
@@ -42,9 +57,12 @@ yes, setup, proof.** Never skip or reorder those.
   git-ignored in the site folder), and do not paste their contents anywhere but this conversation.
 - **Never edit an existing Access application or its policies** unless the user tells you to in so many words.
   Setup itself never changes an application that already exists.
-- **Never delete anything on Cloudflare** unless the user asks for the site to be taken down.
-- Do not ask for an API token, and do not sign in for the user: `cf auth login` and `npx wrangler login` open
-  their browser and they do it themselves.
+- **Never delete anything on Cloudflare** unless the user asks for the site to be taken down, has seen the
+  `npm run teardown` plan, and said yes to it.
+- Do not ask for an API token, and do not sign in for the user: `cf auth login` and `npm run wrangler -- login`
+  open their browser and they do it themselves.
+- Run only the Wrangler that `npm ci` put in the site folder (through `npm run`), never a downloaded-on-demand
+  or global one.
 
 ## 1. Requirements
 
@@ -52,9 +70,11 @@ yes, setup, proof.** Never skip or reorder those.
 {baseDir}/scripts/private-site.sh requirements
 ```
 
-Read-only. It prints `ok` or `MISSING` with the fix for: Node.js 20 or newer; the `cf` CLI, signed in
-(`cf auth whoami`); Wrangler, signed in (`npx wrangler whoami`); and Cloudflare Zero Trust switched on. The user
-also needs a domain in that Cloudflare account; step 4 checks that.
+Read-only: it installs and downloads nothing. It prints `ok` or `MISSING` with the fix for: Node.js 20 or newer;
+the `cf` CLI, signed in (`cf auth whoami`); and Cloudflare Zero Trust switched on. Wrangler is installed into the
+site folder in step 3; once it is there, `{baseDir}/scripts/private-site.sh requirements <site folder>` also checks
+its version and sign-in (it runs only that installed copy). The user also needs a domain in that Cloudflare
+account; step 4 checks that.
 
 If something is missing, give the user the fix line and wait. Zero Trust is switched on by the user at
 https://one.dash.cloudflare.com (pick a team name; the free plan covers up to 50 people).
@@ -78,10 +98,18 @@ How long a sign-in lasts defaults to `24h` (`720h` is 30 days, `30m` half an hou
 {baseDir}/scripts/private-site.sh new ~/private-sites/<name>
 ```
 
-It copies the template into a new folder (it refuses a folder that is not empty) and touches nothing on
-Cloudflare. When the skill was not installed from the project's repository, it first downloads the template from
-GitHub at one fixed commit into `~/.cache/private-site`. Use another folder if the user prefers one. The user
-keeps this folder: later changes are made from it.
+This prints a plan and changes nothing: where the template comes from (GitHub at one fixed commit, into
+`~/.cache/private-site`, when the skill was not installed from the project's repository), the files it copies,
+and that `npm ci` then installs Wrangler 4.172.1 and its dependencies from npm exactly as `package-lock.json`
+lists them. Show it to the user and ask. After their yes:
+
+```bash
+{baseDir}/scripts/private-site.sh new ~/private-sites/<name> --yes && cd ~/private-sites/<name> && npm ci
+```
+
+It refuses a folder that is not empty and touches nothing on Cloudflare. Use another folder if the user prefers
+one. The user keeps this folder: later changes are made from it. Then run
+`{baseDir}/scripts/private-site.sh requirements ~/private-sites/<name>` to check Wrangler's sign-in.
 
 In that folder:
 
@@ -122,7 +150,8 @@ an existing Access application on the hostname. It ends in one of two ways:
   Fix what it names (ask the user if it is theirs to fix) and run it again.
 - A plan: the site address, who is allowed, the domain it found, the sign-in page, whether it `Would create` the
   Access application or one `Already exists`, and that it would deploy the Worker with the `workers.dev` address
-  and preview links off. The last line is `Nothing was changed. Run  npm run setup  to do it.`
+  and preview links off. The last line is `Nothing was changed. After the site's owner says yes to this plan,
+  run  npm run setup -- --yes  to do it.` (`npm run setup` without `--yes` prints the same plan.)
 
 Show the user the plan as printed, and say in plain words what a yes will do: create a Cloudflare Access
 application for that hostname that lets in exactly those people, deploy a Worker on that hostname, and so
@@ -135,7 +164,7 @@ is and will not change who that application lets in.
 ## 5. Set it up (only after the yes)
 
 ```bash
-cd ~/private-sites/<name> && npm run setup
+cd ~/private-sites/<name> && npm run setup -- --yes
 ```
 
 It creates the sign-in wall first, so the address is never open; then writes `wrangler.jsonc` and deploys; then
@@ -146,7 +175,7 @@ is deployed. It can take a few minutes on a brand-new hostname.
 - Ends with `Could not confirm yet (...)` (exit code 2): the certificate or DNS is not ready. Wait a few
   minutes and go to step 6. Do not run setup again for this.
 - `Stopped: ...`: report it as printed, with its fix. If it says Wrangler is not signed in, the user runs
-  `npx wrangler login`, then you run setup again (the sign-in wall already exists, so the address is not open).
+  `npm run wrangler -- login` in the site folder, then you run `npm run setup -- --yes` again (the sign-in wall already exists, so the address is not open).
 
 ## 6. Prove it is closed
 
@@ -176,7 +205,7 @@ work. Doctor asks public DNS directly, so it is not affected: if doctor passes, 
 Each lock has its own list, and a person must be on both:
 
 1. **The Worker's list** is `allowedEmails` / `allowedEmailDomains` in `site.config.json`. To change it, edit
-   the file, run `npm run check`, show the user the plan, and after their yes run `npm run setup` again.
+   the file, run `npm run check`, show the user the plan, and after their yes run `npm run setup -- --yes` again.
 2. **The Access application's list** is its policy in the Cloudflare dashboard: Zero Trust > Access >
    Applications > the site > Policies. Setup writes it once, when it creates the application, and never edits
    it afterwards. The user changes it there; you do not, unless they explicitly tell you to.
@@ -187,22 +216,34 @@ theirs to change. Then run `npm run doctor` again.
 
 ## Changing the pages
 
-Put the new files in `public/` (keep `_headers`), then, with the user's go-ahead, since it publishes to their
-live site:
+Put the new files in `public/` (keep `_headers`), then show what publishing would do (this changes nothing):
 
 ```bash
 cd ~/private-sites/<name> && npm run deploy
 ```
 
-Then `npm run doctor`. Secrets a route needs go in with `npx wrangler secret put NAME`, typed by the user, never
-into `public/` or a committed file.
+Show the user that plan and ask, since it publishes to their live site. After their yes:
+
+```bash
+cd ~/private-sites/<name> && npm run deploy -- --yes
+```
+
+Then `npm run doctor`. Secrets a route needs go in with `npm run wrangler -- secret put NAME` in the site folder,
+run with the user's go-ahead and typed by the user, never into `public/` or a committed file.
 
 ## Taking it down (only when the user asks)
 
-Confirm the hostname with the user first; there is no undo.
+First show exactly what would be deleted (this changes nothing):
 
 ```bash
-cd ~/private-sites/<name> && npx wrangler delete
+cd ~/private-sites/<name> && npm run teardown
+```
+
+It names the Worker and its hostname, says there is no undo, and says what stays. Show the user that plan as
+printed and **ask: "Shall I delete it?" and wait.** After their yes to that plan:
+
+```bash
+cd ~/private-sites/<name> && npm run teardown -- --yes
 ```
 
 That removes the Worker and its hostname. Then the Access application has to go too: the user deletes it in

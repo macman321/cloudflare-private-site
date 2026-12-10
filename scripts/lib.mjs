@@ -1,5 +1,7 @@
 // Shared by setup and check: reading site.config.json and working out the plan. No network, no side effects.
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
@@ -142,4 +144,26 @@ export function explain(result) {
   if (result.error === "NO_DNS_YET") return "the address does not exist in DNS yet";
   if (/CERT|SSL|TLS|EPROTO|ALERT/i.test(result.error ?? "")) return "the certificate is not ready yet";
   return result.error ?? `status ${result.status}`;
+}
+
+/**
+ * The Wrangler installed in this folder by `npm ci`, at exactly the version package.json pins.
+ * Returns { bin, version } or { problem } with the fix. Never downloads anything: npx is not used.
+ */
+export function localWrangler(root = process.cwd()) {
+  let pinned;
+  try {
+    pinned = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies?.wrangler;
+  } catch {
+    return { problem: `there is no package.json here. Run this from the site folder.` };
+  }
+  if (!/^\d+\.\d+\.\d+$/.test(String(pinned))) return { problem: `package.json must pin Wrangler to one exact version (devDependencies.wrangler is "${pinned}").` };
+  let installed;
+  try {
+    installed = JSON.parse(readFileSync(join(root, "node_modules/wrangler/package.json"), "utf8")).version;
+  } catch {
+    return { problem: `Wrangler ${pinned} (the deploy tool) is not installed in this folder. Fix: run  npm ci  here (it installs exactly the versions in package-lock.json).` };
+  }
+  if (installed !== pinned) return { problem: `this folder has Wrangler ${installed}, but package.json pins ${pinned}. Fix: run  npm ci  here.` };
+  return { bin: join(root, "node_modules/wrangler/bin/wrangler.js"), version: installed };
 }

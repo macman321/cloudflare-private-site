@@ -33,8 +33,10 @@ Also built in:
   ```sh
   npm install -g cf
   cf auth login
-  npx wrangler login
   ```
+
+  Wrangler (the deploy tool) is pinned in `package.json` and `package-lock.json`; `npm ci` in the site folder
+  installs exactly that version, and `npm run wrangler -- login` signs it in. Nothing here uses `npx`.
 
   Both sign-ins open your browser. No API token to create or paste.
 
@@ -43,6 +45,8 @@ Also built in:
 ```sh
 git clone https://github.com/macman321/cloudflare-private-site.git
 cd cloudflare-private-site
+npm ci
+npm run wrangler -- login
 cp site.config.example.json site.config.json
 ```
 
@@ -70,7 +74,8 @@ Then:
 
 ```sh
 npm run check     # shows exactly what will happen, changes nothing
-npm run setup     # creates the sign-in wall, deploys the site, and checks it is closed
+npm run setup -- --yes   # creates the sign-in wall, deploys the site, and checks it is closed
+                         # (without --yes, setup only prints the plan, like check)
 ```
 
 Open your hostname, sign in with an allowed email, and you should see "You are in."
@@ -83,10 +88,10 @@ Open your hostname, sign in with an allowed email, and you should see "You are i
   of any framework.
 - **API routes:** add them in [`src/worker.js`](src/worker.js) where it says "your routes go here". `user.email`
   is the verified signed-in person.
-- **After a change:** `npm run deploy`.
+- **After a change:** `npm run deploy` shows what would be published; `npm run deploy -- --yes` publishes.
 - **Try it locally:** `npm run dev`. There is no Access on your own machine, so every request is refused there
   by design; to work on pages locally, open the files in `public/` with any static server.
-- **Secrets** (API keys your routes need): `npx wrangler secret put NAME`. Never put them in `public/` or in a file
+- **Secrets** (API keys your routes need): `npm run wrangler -- secret put NAME`. Never put them in `public/` or in a file
   you commit.
 - **Storage:** add a D1 database, KV or R2 bucket in `wrangler.jsonc` the usual way. Running `npm run setup`
   again rewrites that file, so keep a note of what you added, or deploy with `npm run deploy` from then on.
@@ -95,7 +100,7 @@ Open your hostname, sign in with an allowed email, and you should see "You are i
 
 There are two lists, one per lock, and both must allow a person:
 
-1. Edit `site.config.json` and run `npm run setup` again: this updates the Worker's own list.
+1. Edit `site.config.json` and run `npm run setup -- --yes` again: this updates the Worker's own list.
 2. In the Cloudflare dashboard, Zero Trust > Access > Applications > your site > Policies: add or remove the
    person there too. Setup creates this list the first time but does not edit it afterwards, so nothing you
    arranged by hand is overwritten.
@@ -134,7 +139,7 @@ Then ask, for example:
 > partner@example.org may open it.
 
 The agent checks that `cf` and Wrangler are signed in, asks for anything you did not say (it never guesses an
-email address), makes a site folder, runs `npm run check` and shows you the plan. **It runs `npm run setup` only
+email address), makes a site folder, runs `npm run check` and shows you the plan. **It runs `npm run setup -- --yes` only
 after you say yes to that plan**, then runs `npm run doctor` and reports each check; it does not call the site
 private until doctor passes. It will not weaken the Worker's check, switch on `workers.dev` or preview links,
 or change an existing Access application's policies unless you tell it to. Taking the site down is also only on
@@ -164,7 +169,7 @@ It reads `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` and `ALLOWED_EMAIL
   passed every check. Signing in through the browser on that test site was not exercised; the same check code
   runs behind sign-in on another live site.
 - **The agent skill, tested how:** its helper and the wording of its rules have automated tests (with stand-ins
-  for `cf` and `npx`). By hand: the read-only requirements check, making a site folder from the pinned commit,
+  for `cf` and Wrangler). By hand: the read-only requirements check, making a site folder from the pinned commit,
   and `npm run check` stopping on a made-up hostname. Not tried: an agent using the skill in a real chat, or a
   setup, doctor run or take-down driven through the skill.
 - **"Site can't be found" right after setup:** if your computer looked the address up a moment before it existed,
@@ -173,7 +178,8 @@ It reads `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` and `ALLOWED_EMAIL
 - A brand-new hostname can take a few minutes to get its certificate. Setup waits a minute, then tells you to run
   `npm run doctor`.
 - Service tokens (machine-to-machine) are refused by the Worker on purpose: it wants a person's email.
-- To take the site down: `npx wrangler delete`, then delete the application in Zero Trust > Access > Applications.
+- To take the site down: `npm run teardown` shows what would be deleted, `npm run teardown -- --yes` deletes it;
+  then delete the application in Zero Trust > Access > Applications.
 
 See [SECURITY.md](SECURITY.md) for the details and how to report a problem. MIT licensed. Not affiliated with
 Cloudflare.

@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// Runs the Wrangler installed in this folder (the exact version in package.json / package-lock.json).
+// It never downloads Wrangler. Publishing and deleting show what they would do and change nothing
+// unless --yes is given, which is only passed after the owner of the site has said yes.
+//
+//   npm run deploy                 show what would be published; change nothing
+//   npm run deploy -- --yes        publish public/ and the Worker to the site's hostname
+//   npm run teardown               show exactly what would be deleted; change nothing
+//   npm run teardown -- --yes      delete the Worker and its hostname (the Access application stays)
+//   npm run wrangler -- login | logout | whoami | secret put NAME | secret list | --version
+//   npm run dev                    run the Worker on this computer only
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { localWrangler } from "./lib.mjs";
+
+const [command, ...rest] = process.argv.slice(2);
+const yes = rest.includes("--yes");
+const args = rest.filter((a) => a !== "--yes");
+const say = (line = "") => console.log(line);
+function stop(message) {
+  console.error(`Stopped: ${message}`);
+  process.exit(1);
+}
+
+function siteFromWranglerConfig() {
+  if (!existsSync("wrangler.jsonc")) stop(`there is no wrangler.jsonc yet, so there is no site to act on. Run  npm run check  first.`);
+  const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
+  return { name: config.name, hostnames: (config.routes ?? []).map((r) => r.pattern) };
+}
+
+function countFiles(dir) {
+  if (!existsSync(dir)) return 0;
+  return readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countFiles(join(dir, e.name)) : 1), 0);
+}
+
+const PASS_THROUGH = new Set(["login", "logout", "whoami", "secret", "dev", "--version"]);
+let wranglerArgs;
+if (command === "deploy") {
+  const site = siteFromWranglerConfig();
+  say(`Plan: publish to https://${site.hostnames.join(", https://")}`);
+  say(`   Worker "${site.name}" (src/worker.js) and the ${countFiles("public")} files in public/ replace what is live now.`);
+  say(`   The Access application, its policy and the Worker's allow-list are not changed by this.`);
+  if (!yes) {
+    say(`\nNothing was changed. After the site's owner says yes, run  npm run deploy -- --yes  to publish.`);
+    process.exit(0);
+  }
+  wranglerArgs = ["deploy"];
+} else if (command === "delete") {
+  const site = siteFromWranglerConfig();
+  say(`Plan: delete the Worker "${site.name}" from your Cloudflare account.`);
+  say(`   This takes https://${site.hostnames.join(", https://")} offline and removes its DNS name. There is no undo.`);
+  say(`   Not deleted: the Cloudflare Access application for that hostname (you delete it in Zero Trust > Access > Applications), and the files in this folder.`);
+  if (!yes) {
+    say(`\nNothing was changed. After the site's owner says yes to this exact plan, run  npm run teardown -- --yes  to delete it.`);
+    process.exit(0);
+  }
+  wranglerArgs = ["delete", "--name", site.name];
+} else if (PASS_THROUGH.has(command)) {
+  wranglerArgs = [command, ...args];
+} else {
+  stop(`use  npm run deploy  or  npm run teardown  (both show a plan first), or  npm run wrangler -- login | logout | whoami | secret ... | --version.`);
+}
+
+const wrangler = localWrangler();
+if (wrangler.problem) stop(wrangler.problem);
+const result = spawnSync(process.execPath, [wrangler.bin, ...wranglerArgs], { stdio: "inherit" });
+process.exit(result.status ?? 1);

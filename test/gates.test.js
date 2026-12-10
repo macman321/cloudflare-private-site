@@ -1,0 +1,81 @@
+// npm run deploy / teardown / wrangler: without --yes they print a plan and run nothing; with --yes they run only the
+// Wrangler installed in the folder at the pinned version. A stand-in Wrangler records calls. Nothing talks to Cloudflare.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { localWrangler } from "../scripts/lib.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const pinned = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies.wrangler;
+
+function site({ installed } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "private-site-gates-"));
+  for (const file of ["package.json", "scripts/wrangler.mjs", "scripts/lib.mjs"]) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    cpSync(join(root, file), join(dir, file));
+  }
+  mkdirSync(join(dir, "public"));
+  writeFileSync(join(dir, "public/index.html"), "hi\n");
+  writeFileSync(join(dir, "wrangler.jsonc"), `// test\n${JSON.stringify({ name: "family-notes", routes: [{ pattern: "notes.example.com", custom_domain: true }] })}\n`);
+  const calls = join(dir, "calls.log");
+  if (installed) {
+    mkdirSync(join(dir, "node_modules/wrangler/bin"), { recursive: true });
+    writeFileSync(join(dir, "node_modules/wrangler/package.json"), JSON.stringify({ name: "wrangler", version: installed }));
+    writeFileSync(join(dir, "node_modules/wrangler/bin/wrangler.js"), `require("fs").appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\n`);
+  }
+  const run = (...args) => spawnSync(process.execPath, ["scripts/wrangler.mjs", ...args], { cwd: dir, encoding: "utf8" });
+  return { dir, run, calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []), done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("deploy and teardown print a plan and change nothing without --yes", () => {
+  const box = site({ installed: pinned });
+  try {
+    const deploy = box.run("deploy");
+    assert.equal(deploy.status, 0, deploy.stderr);
+    assert.match(deploy.stdout, /^Plan: publish to https:\/\/notes\.example\.com/);
+    assert.match(deploy.stdout, /the 1 files in public\//);
+    assert.match(deploy.stdout, /Nothing was changed\. After the site's owner says yes, run {2}npm run deploy -- --yes/);
+    const teardown = box.run("delete");
+    assert.equal(teardown.status, 0, teardown.stderr);
+    assert.match(teardown.stdout, /^Plan: delete the Worker "family-notes"/);
+    assert.match(teardown.stdout, /https:\/\/notes\.example\.com offline[^\n]*no undo/);
+    assert.match(teardown.stdout, /Not deleted: the Cloudflare Access application/);
+    assert.match(teardown.stdout, /npm run teardown -- --yes/);
+    assert.deepEqual(box.calls(), [], "Wrangler was not run");
+
+    assert.equal(box.run("deploy", "--yes").status, 0);
+    assert.equal(box.run("delete", "--yes").status, 0);
+    assert.equal(box.run("whoami").status, 0);
+    assert.deepEqual(box.calls(), ["deploy", "delete --name family-notes", "whoami"]);
+    const other = box.run("versions", "deploy");
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /npm run deploy {2}or {2}npm run teardown/);
+  } finally {
+    box.done();
+  }
+});
+
+test("with --yes, only the installed pinned Wrangler runs; a missing or different one stops", () => {
+  const missing = site();
+  try {
+    const result = missing.run("deploy", "--yes");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, new RegExp(`Wrangler ${pinned.replace(/\./g, "\\.")} \\(the deploy tool\\) is not installed in this folder\\. Fix: run {2}npm ci`));
+  } finally {
+    missing.done();
+  }
+  const other = site({ installed: "0.0.1" });
+  try {
+    const result = other.run("delete", "--yes");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /this folder has Wrangler 0\.0\.1, but package\.json pins/);
+    assert.deepEqual(other.calls(), []);
+    assert.match(localWrangler(other.dir).problem, /npm ci/);
+  } finally {
+    other.done();
+  }
+});

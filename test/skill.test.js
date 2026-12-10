@@ -27,13 +27,17 @@ test("SKILL.md header: name, a short description, homepage and one-line metadata
     assert.ok(colon > 0 && !/^\s/.test(line), `every header line is "key: value" on one line, got: ${line}`);
     fields[line.slice(0, colon)] = line.slice(colon + 1).trim();
   }
-  assert.deepEqual(Object.keys(fields), ["name", "description", "homepage", "metadata"]);
+  assert.deepEqual(Object.keys(fields), ["name", "description", "version", "homepage", "metadata"]);
+  assert.equal(fields.version, JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version);
   assert.equal(fields.name, "private-site");
   assert.ok(fields.description.length > 20 && fields.description.length < 160, `description is ${fields.description.length} characters`);
   assert.equal(fields.homepage, "https://github.com/macman321/cloudflare-private-site");
-  const { openclaw } = JSON.parse(fields.metadata);
+  const { openclaw, touches } = JSON.parse(fields.metadata);
   assert.ok(openclaw.emoji);
-  assert.deepEqual(openclaw.requires.bins, ["node", "git", "cf"]);
+  assert.deepEqual(openclaw.requires.bins, ["node", "npm", "git", "cf"]);
+  assert.deepEqual(Object.keys(touches), ["cloudflare", "credentials", "local", "network"]);
+  assert.match(touches.cloudflare, /deletes/, "taking a site down is declared");
+  assert.match(touches.credentials, /None handled/);
   assert.deepEqual(openclaw.os, ["darwin", "linux"]);
 });
 
@@ -45,7 +49,7 @@ test("the copies at the repository root match openclaw-skill/", () => {
 test("SKILL.md only names npm scripts that exist, and its example config is valid", () => {
   const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts;
   const named = new Set([...skill.matchAll(/npm run ([\w:-]+)/g)].map(([, name]) => name));
-  assert.deepEqual([...named].sort(), ["check", "deploy", "doctor", "setup"]);
+  assert.deepEqual([...named].sort(), ["check", "deploy", "doctor", "setup", "teardown", "wrangler"]);
   for (const name of named) assert.ok(scripts[name], `package.json has no "${name}" script`);
   const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(skill)[1]);
   assert.deepEqual(validateConfig(example).problems, undefined);
@@ -53,9 +57,9 @@ test("SKILL.md only names npm scripts that exist, and its example config is vali
 
 test("SKILL.md keeps its promises in writing: ask first, never guess, prove before saying private", () => {
   for (const rule of [
-    /Never run `npm run setup` until the user has seen the plan/,
+    /Never run `npm run setup -- --yes` until the user has seen the plan/,
     /Never guess or add an email address/,
-    /Never tell the user the site is private until `npm run doctor` has passed/,
+    /Report the site as private only after `npm run doctor` has passed every check/,
     /Never weaken the Worker's check/,
     /Never switch on the `workers\.dev` address or preview links/,
     /Never put secrets in `public\/`/,
@@ -64,7 +68,29 @@ test("SKILL.md keeps its promises in writing: ask first, never guess, prove befo
     /Site can't be found/,
   ]) assert.match(skill, rule);
   // Setup is only ever shown after the step that asks for the user's yes.
-  assert.ok(skill.indexOf("&& npm run setup") > skill.indexOf("Shall I set it up?"));
+  assert.ok(skill.indexOf("&& npm run setup -- --yes") > skill.indexOf("Shall I set it up?"));
+  // Deleting is only shown after its own plan and question.
+  assert.ok(skill.indexOf("&& npm run teardown -- --yes") > skill.indexOf("Shall I delete it?"));
+  assert.ok(skill.indexOf("Shall I delete it?") > skill.indexOf("&& npm run teardown\n"));
+  // Every command that changes something carries --yes, and is never shown without its plan command first.
+  for (const [plan, act] of [["&& npm run deploy\n", "&& npm run deploy -- --yes"], ["new ~/private-sites/<name>\n", "new ~/private-sites/<name> --yes"]]) {
+    assert.ok(skill.indexOf(act) > skill.indexOf(plan), `${act} comes after ${plan.trim()}`);
+  }
+});
+
+test("Wrangler is pinned to one exact version and never fetched with npx", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
+  const pinned = pkg.devDependencies.wrangler;
+  assert.match(pinned, /^\d+\.\d+\.\d+$/);
+  assert.equal(lock.packages["node_modules/wrangler"].version, pinned);
+  assert.match(lock.packages["node_modules/wrangler"].integrity, /^sha512-/);
+  assert.equal(/^WRANGLER_VERSION="([^"]+)"$/m.exec(helperText)[1], pinned);
+  assert.ok(skill.includes(`Wrangler ${pinned}`));
+  for (const file of ["openclaw-skill/SKILL.md", "openclaw-skill/scripts/private-site.sh", "package.json", "scripts/setup.mjs", "scripts/wrangler.mjs", "scripts/doctor.mjs", "README.md"]) {
+    assert.doesNotMatch(readFileSync(join(root, file), "utf8"), /npx (--yes |-y )?wrangler|wrangler@latest/, file);
+  }
+  for (const script of Object.values(pkg.scripts)) assert.doesNotMatch(script, /\bnpx\b/);
 });
 
 test("the helper is careful shell and cannot change anything on Cloudflare", { skip: !hasBash }, () => {
@@ -117,23 +143,29 @@ test("helper new: copies the template and nothing else, and never overwrites a f
   const box = sandbox();
   try {
     assert.equal(box.run(["where"]).stdout.trim(), box.app);
-    const made = box.run(["new", "sites/my notes"]);
+    const plan = box.run(["new", "sites/my notes"]);
+    assert.equal(plan.status, 0, plan.stderr);
+    assert.match(plan.stdout, /^Plan: make the site folder sites\/my notes/);
+    assert.match(plan.stdout, /npm ci installs Wrangler \d+\.\d+\.\d+/);
+    assert.match(plan.stdout, /Nothing was changed\. After the user says yes, run: private-site\.sh new sites\/my notes --yes/);
+    assert.ok(!existsSync(join(box.dir, "sites")), "without --yes nothing is written");
+    const made = box.run(["new", "sites/my notes", "--yes"]);
     assert.equal(made.status, 0, made.stderr);
     assert.match(made.stdout, /Site folder ready: .*sites\/my notes\nNext: write site\.config\.json there/);
     assert.deepEqual(listing(join(box.dir, "sites/my notes")), [...TEMPLATE].sort());
     assert.equal(readFileSync(join(box.dir, "sites/my notes/src/worker.js"), "utf8"), "template src/worker.js\n");
 
-    const again = box.run(["new", "sites/my notes"]);
+    const again = box.run(["new", "sites/my notes", "--yes"]);
     assert.equal(again.status, 1);
     assert.match(again.stderr, /already exists and is not empty/);
     mkdirSync(join(box.dir, "empty"));
-    assert.equal(box.run(["new", "empty"]).status, 0, "an empty folder is fine");
+    assert.equal(box.run(["new", "empty", "--yes"]).status, 0, "an empty folder is fine");
     assert.match(box.run(["new"]).stderr, /Usage: private-site\.sh new <folder>/);
     assert.equal(box.run(["frobnicate"]).status, 1);
     assert.deepEqual(box.calls(), [], "making a folder never calls cf or npx");
 
     rmSync(join(box.app, "src/access.js"));
-    const broken = box.run(["new", "sites/other"]);
+    const broken = box.run(["new", "sites/other", "--yes"]);
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /incomplete \(src\/access\.js is missing\)/);
     assert.ok(!existsSync(join(box.dir, "sites/other")), "nothing is written from an incomplete template");
@@ -147,8 +179,8 @@ test("helper requirements: read-only, and each missing piece names its fix", { s
   try {
     const ready = box.run(["requirements"]);
     assert.equal(ready.status, 0, ready.stderr);
-    assert.match(ready.stdout, /ok {7}Node\.js v\d+[\s\S]*ok {7}cf is installed and signed in[\s\S]*ok {7}Cloudflare Zero Trust is switched on[\s\S]*ok {7}Wrangler \(the deploy tool\) is signed in[\s\S]*Ready\.\n$/);
-    assert.deepEqual(box.calls(), ["cf auth whoami", "cf zero-trust organization get", "npx --yes wrangler whoami"]);
+    assert.match(ready.stdout, /ok {7}Node\.js v\d+[\s\S]*ok {7}cf is installed and signed in[\s\S]*ok {7}Cloudflare Zero Trust is switched on[\s\S]*later {4}Wrangler [\d.]+ \(the deploy tool\) is installed into the site folder[\s\S]*Ready\.\n$/);
+    assert.deepEqual(box.calls(), ["cf auth whoami", "cf zero-trust organization get"], "no npx, nothing installed");
     assert.doesNotMatch(ready.stdout, /authenticated|team\.cloudflareaccess|OAuth/, "account details are not echoed");
 
     const signedOut = box.run(["requirements"], { FAKE_SIGNED_OUT: "1" });
@@ -157,10 +189,31 @@ test("helper requirements: read-only, and each missing piece names its fix", { s
     const noZeroTrust = box.run(["requirements"], { FAKE_NO_ZERO_TRUST: "1" });
     assert.equal(noZeroTrust.status, 1);
     assert.match(noZeroTrust.stdout, /MISSING {2}Cloudflare Zero Trust is not set up[^\n]*one\.dash\.cloudflare\.com/);
-    const noWrangler = box.run(["requirements"], { FAKE_WRANGLER_OUT: "1" });
+    // With a site folder: only the Wrangler installed there, at the pinned version, is run.
+    const site = join(box.dir, "site");
+    const notInstalled = box.run(["requirements", site]);
+    assert.equal(notInstalled.status, 1);
+    assert.match(notInstalled.stdout, /MISSING {2}Wrangler [\d.]+ is not installed in .*site\. Fix: cd .*site && npm ci/);
+    const pinned = /^WRANGLER_VERSION="([^"]+)"$/m.exec(helperText)[1];
+    const fakeWrangler = (version) => {
+      mkdirSync(join(site, "node_modules/wrangler/bin"), { recursive: true });
+      writeFileSync(join(site, "node_modules/wrangler/package.json"), JSON.stringify({ name: "wrangler", version }));
+      writeFileSync(join(site, "node_modules/wrangler/bin/wrangler.js"), `require("fs").appendFileSync(${JSON.stringify(join(box.dir, "calls.log"))}, "local wrangler " + process.argv.slice(2).join(" ") + "\\n");\nconsole.log(process.env.FAKE_WRANGLER_OUT ? "You are not authenticated." : "You are logged in with an OAuth Token.");\n`);
+    };
+    fakeWrangler("0.0.1");
+    const wrongVersion = box.run(["requirements", site]);
+    assert.equal(wrongVersion.status, 1);
+    assert.match(wrongVersion.stdout, new RegExp(`MISSING .*has Wrangler 0\\.0\\.1, the template pins ${pinned.replace(/\./g, "\\.")}`));
+    fakeWrangler(pinned);
+    const signedIn = box.run(["requirements", site]);
+    assert.equal(signedIn.status, 0, signedIn.stdout);
+    assert.match(signedIn.stdout, /ok {7}Wrangler [\d.]+ is installed in the site folder and signed in/);
+    const noWrangler = box.run(["requirements", site], { FAKE_WRANGLER_OUT: "1" });
     assert.equal(noWrangler.status, 1);
-    assert.match(noWrangler.stdout, /MISSING {2}Wrangler \(the deploy tool\) is not signed in\. Fix: the user runs {2}npx wrangler login/);
+    assert.match(noWrangler.stdout, /MISSING {2}Wrangler \(the deploy tool\) is not signed in\. Fix: the user runs {2}cd .*site && npm run wrangler -- login/);
     assert.match(noWrangler.stdout, /Not ready yet/);
+    assert.ok(!box.calls().some((call) => call.startsWith("npx")), "npx is never called");
+    assert.ok(box.calls().includes("local wrangler whoami"));
   } finally {
     box.done();
   }

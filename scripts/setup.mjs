@@ -5,15 +5,16 @@
 //   3. writes wrangler.jsonc and deploys the Worker to your hostname
 //   4. checks that a signed-out visitor is sent to the sign-in page
 //
-//   npm run check    show the plan, change nothing
-//   npm run setup    do it
+//   npm run check            show the plan, change nothing
+//   npm run setup            the same: show the plan, change nothing
+//   npm run setup -- --yes   do it (only after the site's owner has seen the plan and said yes)
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf, probe, explain } from "./lib.mjs";
+import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf, probe, explain, localWrangler } from "./lib.mjs";
 
 const run = promisify(execFile);
-const planOnly = process.argv.includes("--check");
+const planOnly = process.argv.includes("--check") || !process.argv.includes("--yes");
 const say = (line = "") => console.log(line);
 const step = (n, text) => say(`\n${n}. ${text}`);
 function stop(message) {
@@ -44,6 +45,10 @@ try {
 } catch {
   stop(`you are not signed in to Cloudflare. Run:  cf auth login   then run this again.`);
 }
+// Wrangler deploys the Worker. Only the copy installed here by `npm ci`, at the pinned version.
+const wranglerTool = localWrangler();
+if (wranglerTool.problem) stop(wranglerTool.problem);
+say(`   Deploy tool: Wrangler ${wranglerTool.version} (installed in this folder)`);
 
 // The hostname must be on a domain in this account.
 let zone = null;
@@ -90,18 +95,18 @@ if (existing) {
 step(3, "Worker");
 if (planOnly) {
   say(`   Would write wrangler.jsonc and deploy "${config.name}" to ${config.hostname} (workers.dev address and preview links off).`);
-  say(`\nNothing was changed. Run  npm run setup  to do it.`);
+  say(`\nNothing was changed. After the site's owner says yes to this plan, run  npm run setup -- --yes  to do it.`);
   process.exit(0);
 }
 const wrangler = wranglerConfig(config, { teamDomain, aud, compatibilityDate: new Date().toISOString().slice(0, 10) });
-await writeFile("wrangler.jsonc", `// Written by "npm run setup" from site.config.json. Edit that file and run setup again.\n${JSON.stringify(wrangler, null, 2)}\n`);
+await writeFile("wrangler.jsonc", `// Written by "npm run setup" from site.config.json. Edit that file, then run npm run check.\n${JSON.stringify(wrangler, null, 2)}\n`);
 say(`   Wrote wrangler.jsonc`);
 try {
-  const { stdout } = await run("npx", ["--yes", "wrangler@latest", "deploy"], { maxBuffer: 32 * 1024 * 1024 });
+  const { stdout } = await run(process.execPath, [wranglerTool.bin, "deploy"], { maxBuffer: 32 * 1024 * 1024 });
   say(`   ${stdout.trim().split("\n").filter((l) => /Deployed|custom domain|Version ID/.test(l)).map((l) => l.trim()).join("\n   ")}`);
 } catch (error) {
   const text = String(error.stderr || error.stdout || error.message);
-  if (/not authenticated|login|CLOUDFLARE_API_TOKEN/i.test(text)) stop(`Wrangler (the deploy tool) is not signed in. Run:  npx wrangler login   then run this again. The sign-in wall already exists, so the address is not open.`);
+  if (/not authenticated|login|CLOUDFLARE_API_TOKEN/i.test(text)) stop(`Wrangler (the deploy tool) is not signed in. The site's owner runs:  npm run wrangler -- login   then run this again. The sign-in wall already exists, so the address is not open.`);
   stop(`the deploy failed. The sign-in wall already exists, so the address is not open.\n${text.trim().split("\n").slice(-8).join("\n")}`);
 }
 
