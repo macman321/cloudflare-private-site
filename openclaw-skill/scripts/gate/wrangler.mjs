@@ -36,7 +36,7 @@ function countFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countFiles(join(dir, e.name)) : 1), 0);
 }
 
-const PASS_THROUGH = new Set(["login", "logout", "whoami", "dev", "--version"]);
+const PASS_THROUGH = new Set(["login", "logout", "whoami", "--version"]);
 let wranglerArgs;
 if (command === "deploy") {
   const site = siteFromWranglerConfig();
@@ -90,10 +90,15 @@ if (command === "deploy") {
   } else {
     stop(`secrets: use  npm run wrangler -- secret list  (names only), or  secret put NAME  /  secret delete NAME  (each shows a plan and needs its approval code). Other secret commands, such as bulk, are not available here.`);
   }
-} else if (command === "dev" && (args.includes("--remote") || args.includes("-r"))) {
-  stop(`dev runs the Worker on this computer only. --remote would run it on Cloudflare, so it is not available here.`);
+} else if (command === "dev") {
+  // Local only. An allowlist, not a block-list: any other option (--remote, --remote=true, --env, ...) is refused, because
+  // some of them would run the Worker or its bindings on Cloudflare.
+  const ok = args.length === 0 || (args.length === 1 && /^--port=\d{2,5}$/.test(args[0])) || (args.length === 2 && args[0] === "--port" && /^\d{2,5}$/.test(args[1]));
+  if (!ok) stop(`dev runs the Worker on this computer only, so it takes no options except  --port <number>. Anything else could run it on Cloudflare, so it is not available here.`);
+  wranglerArgs = ["dev", ...args];
 } else if (PASS_THROUGH.has(command)) {
-  wranglerArgs = [command, ...args];
+  if (args.length > 0) stop(`${command} takes no options here.`);
+  wranglerArgs = [command];
 } else {
   stop(`use  npm run deploy  or  npm run teardown  (both show a plan first), or  npm run wrangler -- login | logout | whoami | secret list | secret put NAME | secret delete NAME | --version.`);
 }

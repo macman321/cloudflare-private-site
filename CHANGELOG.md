@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+
+- Security (ClawScan round 4): `dev` only accepts `--port <number>` now (an allowlist; `dev --remote=true` and every
+  other option that could run the Worker on Cloudflare is refused before Wrangler starts), and `login`, `logout`,
+  `whoami` and `--version` take no options. The commands in SKILL.md now say, next to each one, that the script shows
+  the plan and refuses a missing, wrong or stale approval code. Tests cover each refused form.
+
 ## 0.1.6
 
 - Security (ClawScan round 3, now that the gate scripts are readable in the bundle): `npm run wrangler -- secret put NAME`

@@ -132,8 +132,14 @@ test("secrets: put and delete have a plan and a code, list is read-only, bulk an
     assert.notEqual(deleteCode, code, "put and delete have different codes");
     assert.equal(box.run("secret", "delete", "API_KEY", "--approve", deleteCode).status, 0);
     assert.equal(box.calls().at(-1), "secret delete API_KEY");
-    assert.equal(box.run("dev", "--remote").status, 1, "dev stays on this computer");
-    assert.equal(box.calls().length, 3);
+    for (const remote of [["--remote"], ["-r"], ["--remote=true"], ["--remote", "true"], ["--env", "production"], ["--port", "8787", "--remote"], ["--port=80;x"], ["--local=false"], ["--experimental-remote-bindings"]]) {
+      assert.equal(box.run("dev", ...remote).status, 1, `dev ${remote.join(" ")} is refused`);
+    }
+    assert.equal(box.calls().length, 3, "no refused dev option reached Wrangler");
+    assert.equal(box.run("dev", "--port", "8787").status, 0);
+    assert.equal(box.run("dev").status, 0);
+    assert.equal(box.run("whoami", "--json").status, 1, "the plain pass-through commands take no options");
+    assert.deepEqual(box.calls().slice(3), ["dev --port 8787", "dev"]);
   } finally {
     box.done();
   }
