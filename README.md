@@ -91,10 +91,10 @@ Open your hostname, sign in with an allowed email, and you should see "You are i
 - **After a change:** `npm run deploy` shows what would be published; `npm run deploy -- --approve <code>` publishes (the code is printed with the plan).
 - **Try it locally:** `npm run dev`. There is no Access on your own machine, so every request is refused there
   by design; to work on pages locally, open the files in `public/` with any static server.
-- **Secrets** (API keys your routes need): `npm run wrangler -- secret put NAME` shows a plan and an approval code and
-  changes nothing; `npm run wrangler -- secret put NAME --approve <code>` then asks you for the value at a hidden prompt.
-  `secret delete NAME` works the same way, `secret list` shows names only, and `secret bulk` is not available. The value
-  is never part of a command, a plan or the code. Never put secrets in `public/` or in a file you commit.
+- **Secrets** (API keys your routes need): the scripts in this repository, and so the agent skill, do not set, list, change
+  or delete Worker secrets (`npm run wrangler -- secret ...` is refused). Run Wrangler yourself, in your own terminal, from
+  the site folder: `node node_modules/wrangler/bin/wrangler.js secret put NAME`. It asks for the value at a hidden prompt, so
+  the value is never in a command, a file or a chat. Never put secrets in `public/` or in a file you commit.
 - **Storage:** add a D1 database, KV or R2 bucket in `wrangler.jsonc` the usual way. Running `npm run setup`
   again rewrites that file, so keep a note of what you added, or deploy with `npm run deploy` from then on.
 

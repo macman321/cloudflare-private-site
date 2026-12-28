@@ -105,41 +105,25 @@ test("a bare --yes, a wrong code, or a code from an older plan is refused and ru
   }
 });
 
-test("secrets: put and delete have a plan and a code, list is read-only, bulk and look-alikes are refused", () => {
+test("secrets are not handled by the scripts at all; dev stays local; plain commands take no options", () => {
   const box = site({ installed: pinned });
   try {
-    assert.equal(box.run("secret", "list").status, 0);
-    assert.deepEqual(box.calls(), ["secret list"]);
-    const plan = box.run("secret", "put", "API_KEY");
-    assert.equal(plan.status, 0, plan.stderr);
-    assert.match(plan.stdout, /^Plan: set or replace the secret API_KEY on the Worker "family-notes"/);
-    assert.match(plan.stdout, /never part of this command, this plan or the code/);
-    const code = /Approval code: ([0-9a-f]{6})/.exec(plan.stdout)[1];
-    assert.match(plan.stdout, new RegExp(`secret put API_KEY --approve ${code}`));
-    assert.equal(box.calls().length, 1, "the plan ran nothing");
-    for (const refused of [["secret", "put", "API_KEY", "--yes"], ["secret", "put", "API_KEY", "--approve", "000000"], ["secret", "delete", "API_KEY", "--approve", code], ["secret", "put", "OTHER", "--approve", code]]) {
-      assert.equal(box.run(...refused).status, 1, refused.join(" "));
+    for (const argv of [["secret"], ["secret", "list"], ["secret", "put", "API_KEY"], ["secret", "put", "API_KEY", "--approve", "abc123"], ["secret", "delete", "API_KEY", "--yes"], ["secret", "bulk", "x.json"]]) {
+      const result = box.run(...argv);
+      assert.equal(result.status, 1, argv.join(" "));
+      assert.match(result.stderr, /do not set, list, change or delete Worker secrets[\s\S]*their own terminal|do not set, list, change or delete Worker secrets/);
     }
-    assert.equal(box.calls().length, 1, "a bare --yes, a wrong code, a code for another operation or another name ran nothing");
-    for (const odd of [["secret", "bulk"], ["secret", "bulk", "secrets.json"], ["secret"], ["secret", "put"], ["secret", "put", "A B"], ["secret", "put", "A", "extra"], ["secret", "list", "--x"], ["secret", "put", "--help"]]) {
-      const result = box.run(...odd);
-      assert.equal(result.status, 1, odd.join(" "));
-      assert.match(result.stderr, /Other secret commands, such as bulk, are not available here/);
-    }
-    assert.equal(box.run("secret", "put", "API_KEY", "--approve", code).status, 0);
-    assert.deepEqual(box.calls(), ["secret list", "secret put API_KEY"]);
-    const deleteCode = /Approval code: ([0-9a-f]{6})/.exec(box.run("secret", "delete", "API_KEY").stdout)[1];
-    assert.notEqual(deleteCode, code, "put and delete have different codes");
-    assert.equal(box.run("secret", "delete", "API_KEY", "--approve", deleteCode).status, 0);
-    assert.equal(box.calls().at(-1), "secret delete API_KEY");
+    assert.deepEqual(box.calls(), [], "no secret command reached Wrangler");
     for (const remote of [["--remote"], ["-r"], ["--remote=true"], ["--remote", "true"], ["--env", "production"], ["--port", "8787", "--remote"], ["--port=80;x"], ["--local=false"], ["--experimental-remote-bindings"]]) {
       assert.equal(box.run("dev", ...remote).status, 1, `dev ${remote.join(" ")} is refused`);
     }
-    assert.equal(box.calls().length, 3, "no refused dev option reached Wrangler");
+    assert.deepEqual(box.calls(), [], "no refused dev option reached Wrangler");
     assert.equal(box.run("dev", "--port", "8787").status, 0);
     assert.equal(box.run("dev").status, 0);
     assert.equal(box.run("whoami", "--json").status, 1, "the plain pass-through commands take no options");
-    assert.deepEqual(box.calls().slice(3), ["dev --port 8787", "dev"]);
+    assert.deepEqual(box.calls(), ["dev --port 8787", "dev"]);
+    // The source says so too: no secret subcommand is passed to Wrangler.
+    assert.doesNotMatch(readFileSync(join(root, "scripts/wrangler.mjs"), "utf8"), /"secret", (sub|"(put|delete|list|bulk)")/);
   } finally {
     box.done();
   }
@@ -156,7 +140,7 @@ test("an empty or missing code after --approve is not approval (it used to fall 
   assert.equal(approvalState(["--approve", "abc123"], "abc123"), "go");
   const box = site({ installed: pinned });
   try {
-    for (const argv of [["deploy", "--approve"], ["delete", "--approve"], ["secret", "put", "API_KEY", "--approve"], ["secret", "delete", "API_KEY", "--approve", ""]]) {
+    for (const argv of [["deploy", "--approve"], ["delete", "--approve"], ["deploy", "--approve", ""]]) {
       const result = box.run(...argv);
       assert.equal(result.status, 1, argv.join(" "));
       assert.match(result.stderr, /--approve needs the approval code|is not the code of the plan/);

@@ -1,6 +1,6 @@
 {
   "name": "cloudflare-private-site",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "description": "A private website on Cloudflare in five minutes: fill in one config file, run one command. Cloudflare Access in front, and the Worker checks the sign-in itself.",
   "type": "module",

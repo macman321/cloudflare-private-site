@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10
+
+- Security (ClawScan round 7): the scripts no longer touch Worker secrets at all (`npm run wrangler -- secret ...` is
+  refused, with the one command the owner can run in their own terminal). Setting, listing and deleting secrets is
+  outside this skill's stated purpose (publish a private site and take it down), and the gate scripts that ship in the
+  bundle exposed it. This replaces the 0.1.6 plan-and-code gate for `secret put/delete`, which is gone with the capability.
+
 ## 0.1.9
 
 - Security (ClawScan round 6, a real bug): `npm run setup -- --approve` with no code, or an empty one, skipped the

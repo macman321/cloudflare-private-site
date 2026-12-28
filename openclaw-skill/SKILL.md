@@ -1,7 +1,7 @@
 ---
 name: private-site
 description: Put a static site behind a sign-in on the user's Cloudflare domain, or take one down. Shows a plan and waits for the owner's approval code before any change.
-version: 0.1.9
+version: 0.1.10
 homepage: https://github.com/macman321/cloudflare-private-site
 metadata: {"openclaw": {"emoji": "🔒", "homepage": "https://github.com/macman321/cloudflare-private-site", "os": ["darwin", "linux"], "requires": {"bins": ["node", "npm", "git", "cf"]}}, "touches": {"cloudflare": "The user's own account, through their own browser sign-ins to cf and Wrangler: creates one Access application, deploys one Worker with one custom-domain hostname (which adds its DNS name), republishes it, and deletes that Worker on request. Every one of these needs a shown plan and the owner's reply with that plan's approval code; the scripts refuse to run without it.", "credentials": "None handled by the skill: it never asks for, reads, prints or stores an API token or password.", "local": "A new site folder the user picks (its approval scripts are the copies bundled in this skill), Wrangler 4.172.1 installed there by npm ci from package-lock.json, and a template cache in ~/.cache/private-site (git, one pinned commit).", "network": "github.com (template), registry.npmjs.org (npm ci), the Cloudflare API via cf and Wrangler, and the site's own hostname (doctor)."}}
 ---
@@ -30,7 +30,6 @@ both in their browser). The skill handles no API tokens or passwords.
 | Set up | Creates an Access application, deploys a Worker on the hostname (adds its DNS name) | `npm run check` | `npm run setup -- --approve <code>` |
 | Publish changed pages | Replaces the live Worker and files | `npm run deploy` | `npm run deploy -- --approve <code>` |
 | Take it down | Deletes the Worker and its hostname | `npm run teardown` | `npm run teardown -- --approve <code>` |
-| Set or remove a Worker secret | Changes the live Worker's secrets (the user types any value) | `npm run wrangler -- secret put NAME` | `npm run wrangler -- secret put NAME --approve <code>`, run by the user |
 
 Without `--approve` each of these prints its plan, ending in an **Approval code**, and changes nothing. The code
 belongs to that exact plan (the config, the files in `public/`, the Worker code and what was found on Cloudflare):
@@ -282,19 +281,10 @@ cd ~/private-sites/<name> && npm run deploy -- --approve <code>
 
 Then `npm run doctor`.
 
-Secrets a route needs have a plan and an approval code like everything else that changes the live site. Show the user
-(this changes nothing, and the value is never in the command):
-
-```bash
-# npm run wrangler = "node scripts/wrangler.mjs" (bundled: {baseDir}/scripts/gate/wrangler.mjs). Without --approve it prints the plan and its approval code and exits: nothing is changed. The secret value is never in the command.
-cd ~/private-sites/<name> && npm run wrangler -- secret put NAME
-```
-
-It names the Worker and the secret NAME and prints an approval code. After the user's reply with that code, **the user
-runs** `npm run wrangler -- secret put NAME --approve <code>` in their own terminal and types the value at Wrangler's
-hidden prompt: never ask for the value, never put it in a command, a file, `public/` or this conversation (if they paste
-one anyway, tell them to rotate it). `secret delete NAME` works the same way, and `secret list` (names only) needs no
-code. `secret bulk` and other secret commands are refused by the script.
+This skill never sets, lists, changes or deletes Worker secrets, and the bundled scripts refuse `secret` commands. If
+a site's route needs an API key, say so, and tell the user to add it themselves in their own terminal (their Wrangler
+asks for the value at a hidden prompt). Never ask for the value, never put it in a command, a file, `public/` or this
+conversation; if they paste one anyway, tell them to rotate it.
 
 ## Taking it down (only when the user asks)
 
