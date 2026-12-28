@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Security: the helper's `new <folder>` now uses the same plan-bound approval code as setup, deploy and teardown
+  (`--approve <code>`; a bare `--yes` is refused), so there is no `--yes` path left. SKILL.md now shows where and how
+  the code is checked, since the scripts live in the pinned template and not in the skill bundle (ClawScan round 2).
+
 ## 0.1.3
 
 - Security: the approval step is now enforced by the scripts, not only promised in SKILL.md (ClawScan: "commands may

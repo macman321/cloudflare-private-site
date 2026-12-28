@@ -3,8 +3,11 @@
 # Cloudflare. It never installs or downloads Wrangler, and never runs npx.
 #   private-site.sh requirements [<folder>]   check Node.js, the cf CLI and sign-in, Zero Trust, and (given a site
 #                                             folder) its installed Wrangler and sign-in. Read-only: installs nothing.
-#   private-site.sh new <folder>              show what making a site folder would do; changes nothing
-#   private-site.sh new <folder> --yes        make it (only after the user said yes to that plan; never overwrites)
+#   private-site.sh new <folder>              show what making a site folder would do, with its approval code; changes nothing
+#   private-site.sh new <folder> --approve <code>
+#                                             make it, only with the code printed with that exact plan (the folder, the
+#                                             template commit and the Wrangler version). A bare --yes is refused.
+#                                             Never overwrites.
 #   private-site.sh where                     print where the template is (downloads nothing)
 set -euo pipefail
 
@@ -72,15 +75,27 @@ download() {
   mv "$app.tmp" "$app"
 }
 
+# A short code that belongs to one exact plan: this folder, this template commit, this Wrangler version.
+plan_code() {
+  printf '%s|%s|%s|%s' "$PWD" "$1" "$COMMIT" "$WRANGLER_VERSION" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-6
+}
+
 new_site() {
-  local target="$1" approved="$2"
-  [ -n "$target" ] || fail "Usage: $ME new <folder> [--yes]     for example: $ME new ~/private-sites/notes"
+  local target="$1" flag="$2" given="$3" code
+  [ -n "$target" ] || fail "Usage: $ME new <folder> [--approve <code>]     for example: $ME new ~/private-sites/notes"
+  code="$(plan_code "$target")"
   if [ -e "$target" ] && { [ ! -d "$target" ] || [ -n "$(ls -A "$target" 2>/dev/null)" ]; }; then
     fail "$target already exists and is not empty. Choose another folder, or work in that one if it is already a site folder."
   fi
   local app file
   app="$(template_dir)"
-  if [ "$approved" != "--yes" ]; then
+  if [ "$flag" = "--yes" ]; then
+    fail "--yes is not enough any more. Show the user the plan from: $ME new $target   and run this again with  --approve <code>  after they reply with the Approval code printed there."
+  fi
+  if [ "$flag" = "--approve" ] && [ "$given" != "$code" ]; then
+    fail "The approval code ${given:-(none)} is not the code of this plan ($code). Nothing was changed. Show the user the plan and ask again."
+  fi
+  if [ "$flag" != "--approve" ]; then
     say "Plan: make the site folder $target on this computer. Nothing on Cloudflare is touched."
     if [ -f "$app/scripts/setup.mjs" ]; then
       say "   Template: $app (already on this computer)"
@@ -90,7 +105,8 @@ new_site() {
     say "   Copy ${#TEMPLATE_FILES[@]} template files into $target (no config, keys or other people's files)."
     say "   Then, in $target, npm ci installs Wrangler $WRANGLER_VERSION (the deploy tool) and its dependencies"
     say "   from npm, exactly as listed in package-lock.json, into $target/node_modules."
-    say "Nothing was changed. After the user says yes, run: $ME new $target --yes   then: cd $target && npm ci"
+    say "Approval code: $code"
+    say "Nothing was changed. After the user has seen this plan and replies with the approval code, run: $ME new $target --approve $code   then: cd $target && npm ci"
     return
   fi
   download "$app"
@@ -168,7 +184,7 @@ requirements() {
 
 case "${1:-}" in
   requirements) requirements "${2:-}" ;;
-  new) new_site "${2:-}" "${3:-}" ;;
+  new) new_site "${2:-}" "${3:-}" "${4:-}" ;;
   where) template_dir ;;
-  *) fail "Usage: $ME requirements [<folder>] | new <folder> [--yes] | where" ;;
+  *) fail "Usage: $ME requirements [<folder>] | new <folder> [--approve <code>] | where" ;;
 esac

@@ -72,8 +72,8 @@ test("SKILL.md keeps its promises in writing: ask first, never guess, prove befo
   // Deleting is only shown after its own plan and question.
   assert.ok(skill.indexOf("&& npm run teardown -- --approve <code>") > skill.indexOf("Shall I delete it?"));
   assert.ok(skill.indexOf("Shall I delete it?") > skill.indexOf("&& npm run teardown\n"));
-  // Every command that changes something carries its approval code (or --yes for the local folder), and is never shown without its plan command first.
-  for (const [plan, act] of [["&& npm run deploy\n", "&& npm run deploy -- --approve <code>"], ["new ~/private-sites/<name>\n", "new ~/private-sites/<name> --yes"]]) {
+  // Every command that changes something carries its approval code, and is never shown without its plan command first.
+  for (const [plan, act] of [["&& npm run deploy\n", "&& npm run deploy -- --approve <code>"], ["new ~/private-sites/<name>\n", "new ~/private-sites/<name> --approve <code>"]]) {
     assert.ok(skill.indexOf(act) > skill.indexOf(plan), `${act} comes after ${plan.trim()}`);
   }
 });
@@ -147,25 +147,37 @@ test("helper new: copies the template and nothing else, and never overwrites a f
     assert.equal(plan.status, 0, plan.stderr);
     assert.match(plan.stdout, /^Plan: make the site folder sites\/my notes/);
     assert.match(plan.stdout, /npm ci installs Wrangler \d+\.\d+\.\d+/);
-    assert.match(plan.stdout, /Nothing was changed\. After the user says yes, run: private-site\.sh new sites\/my notes --yes/);
-    assert.ok(!existsSync(join(box.dir, "sites")), "without --yes nothing is written");
-    const made = box.run(["new", "sites/my notes", "--yes"]);
+    const code = /Approval code: ([0-9a-f]{6})/.exec(plan.stdout)[1];
+    assert.match(plan.stdout, new RegExp(`Nothing was changed\\. After the user has seen this plan and replies with the approval code, run: private-site\\.sh new sites/my notes --approve ${code}`));
+    assert.ok(!existsSync(join(box.dir, "sites")), "without --approve nothing is written");
+    const bare = box.run(["new", "sites/my notes", "--yes"]);
+    assert.equal(bare.status, 1);
+    assert.match(bare.stderr, /--yes is not enough any more/);
+    const wrong = box.run(["new", "sites/my notes", "--approve", "000000"]);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, /not the code of this plan/);
+    const otherFolder = box.run(["new", "sites/other-folder", "--approve", code]);
+    assert.equal(otherFolder.status, 1, "a code belongs to one folder");
+    assert.ok(!existsSync(join(box.dir, "sites")), "a refused code writes nothing");
+    const made = box.run(["new", "sites/my notes", "--approve", code]);
     assert.equal(made.status, 0, made.stderr);
     assert.match(made.stdout, /Site folder ready: .*sites\/my notes\nNext: write site\.config\.json there/);
     assert.deepEqual(listing(join(box.dir, "sites/my notes")), [...TEMPLATE].sort());
     assert.equal(readFileSync(join(box.dir, "sites/my notes/src/worker.js"), "utf8"), "template src/worker.js\n");
 
-    const again = box.run(["new", "sites/my notes", "--yes"]);
+    const again = box.run(["new", "sites/my notes", "--approve", code]);
     assert.equal(again.status, 1);
     assert.match(again.stderr, /already exists and is not empty/);
     mkdirSync(join(box.dir, "empty"));
-    assert.equal(box.run(["new", "empty", "--yes"]).status, 0, "an empty folder is fine");
+    const emptyCode = /Approval code: ([0-9a-f]{6})/.exec(box.run(["new", "empty"]).stdout)[1];
+    assert.equal(box.run(["new", "empty", "--approve", emptyCode]).status, 0, "an empty folder is fine");
     assert.match(box.run(["new"]).stderr, /Usage: private-site\.sh new <folder>/);
     assert.equal(box.run(["frobnicate"]).status, 1);
     assert.deepEqual(box.calls(), [], "making a folder never calls cf or npx");
 
     rmSync(join(box.app, "src/access.js"));
-    const broken = box.run(["new", "sites/other", "--yes"]);
+    const brokenCode = /Approval code: ([0-9a-f]{6})/.exec(box.run(["new", "sites/other"]).stdout)[1];
+    const broken = box.run(["new", "sites/other", "--approve", brokenCode]);
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /incomplete \(src\/access\.js is missing\)/);
     assert.ok(!existsSync(join(box.dir, "sites/other")), "nothing is written from an incomplete template");

@@ -1,7 +1,7 @@
 ---
 name: private-site
 description: Put a static site behind a sign-in on the user's Cloudflare domain, or take one down. Shows a plan and waits for the owner's approval code before any change.
-version: 0.1.3
+version: 0.1.4
 homepage: https://github.com/macman321/cloudflare-private-site
 metadata: {"openclaw": {"emoji": "🔒", "homepage": "https://github.com/macman321/cloudflare-private-site", "os": ["darwin", "linux"], "requires": {"bins": ["node", "npm", "git", "cf"]}}, "touches": {"cloudflare": "The user's own account, through their own browser sign-ins to cf and Wrangler: creates one Access application, deploys one Worker with one custom-domain hostname (which adds its DNS name), republishes it, and deletes that Worker on request. Every one of these needs a shown plan and the owner's reply with that plan's approval code; the scripts refuse to run without it.", "credentials": "None handled by the skill: it never asks for, reads, prints or stores an API token or password.", "local": "A new site folder the user picks, Wrangler 4.172.1 installed there by npm ci from package-lock.json, and a template cache in ~/.cache/private-site (git, one pinned commit).", "network": "github.com (template), registry.npmjs.org (npm ci), the Cloudflare API via cf and Wrangler, and the site's own hostname (doctor)."}}
 ---
@@ -26,18 +26,39 @@ both in their browser). The skill handles no API tokens or passwords.
 
 | Action | What changes | Plan shown by | Done (after the owner replies with the approval code) by |
 | --- | --- | --- | --- |
-| Make a site folder | Files on this computer; Wrangler 4.172.1 installed into it from `package-lock.json` | `private-site.sh new <folder>` | `private-site.sh new <folder> --yes`, then `npm ci` |
+| Make a site folder | Files on this computer; Wrangler 4.172.1 installed into it from `package-lock.json` | `private-site.sh new <folder>` | `private-site.sh new <folder> --approve <code>`, then `npm ci` |
 | Set up | Creates an Access application, deploys a Worker on the hostname (adds its DNS name) | `npm run check` | `npm run setup -- --approve <code>` |
 | Publish changed pages | Replaces the live Worker and files | `npm run deploy` | `npm run deploy -- --approve <code>` |
 | Take it down | Deletes the Worker and its hostname | `npm run teardown` | `npm run teardown -- --approve <code>` |
 
 Without `--approve` each of these prints its plan, ending in an **Approval code**, and changes nothing. The code
 belongs to that exact plan (the config, the files in `public/`, the Worker code and what was found on Cloudflare):
-if any of it changes, the code changes and the old one is refused. A bare `--yes` is refused by setup, deploy and teardown. Run a change
+if any of it changes, the code changes and the old one is refused. A bare `--yes` is refused by all four, including the folder helper. Run a change
 only after the user has seen that plan in this conversation and replied with its approval code; "yes" or "go
 ahead" without the code is not enough, so ask for the code and stop until it arrives. The user can also run the
 final command themselves in their own terminal. Wrangler is only ever run from the site folder, at the pinned version
 (`npm run ...`); the skill never fetches Wrangler from the registry on the fly.
+
+### How the approval code is enforced
+
+The code is checked by the scripts themselves, before anything is created, deployed or deleted. Both live in the
+template the helper downloads (git, one pinned commit, so what runs is what you can read there) and in
+`private-site.sh` in this skill. In the template, `scripts/lib.mjs` holds the check that `setup.mjs` and
+`wrangler.mjs` (deploy, teardown) call:
+
+```js
+export function planCode(...parts) { return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 6); }
+// no --approve: "plan" (print the plan and its Approval code, run nothing)
+// --yes alone:  { stop: "--yes is not enough any more ..." }   // exit 1, nothing changed
+// wrong or stale code: { stop: "the approval code ... is not the code of the plan above ..." }   // exit 1
+// code matches this exact plan: "go"
+```
+
+`wrangler.mjs` computes the teardown code from the Worker name and hostnames, the deploy code from those plus a
+fingerprint of `public/` and `src/`, and `setup.mjs` computes its code from the config, the domain and sign-in page
+found on Cloudflare, the Access application and `public/`/`src/`. `private-site.sh new` computes its code from the
+folder, the template commit and the Wrangler version. The tests (`test/gates.test.js`, `test/skill.test.js`) prove
+that a bare `--yes`, a wrong code and a code from an earlier plan each run nothing.
 
 So the order is always: **requirements, questions, plan, the owner's reply with the approval code, the change, proof.**
 
@@ -107,10 +128,10 @@ How long a sign-in lasts defaults to `24h` (`720h` is 30 days, `30m` half an hou
 This prints a plan and changes nothing: where the template comes from (GitHub at one fixed commit, into
 `~/.cache/private-site`, when the skill was not installed from the project's repository), the files it copies,
 and that `npm ci` then installs Wrangler 4.172.1 and its dependencies from npm exactly as `package-lock.json`
-lists them. Show it to the user and ask. After their yes:
+lists them. Show it to the user, with its Approval code, and ask them to reply with the code. After that reply:
 
 ```bash
-{baseDir}/scripts/private-site.sh new ~/private-sites/<name> --yes && cd ~/private-sites/<name> && npm ci
+{baseDir}/scripts/private-site.sh new ~/private-sites/<name> --approve <code> && cd ~/private-sites/<name> && npm ci
 ```
 
 It refuses a folder that is not empty and touches nothing on Cloudflare. Use another folder if the user prefers
