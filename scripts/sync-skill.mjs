@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const GATE_FILES = ["lib.mjs", "setup.mjs", "wrangler.mjs", "doctor.mjs"];
+export const GATE_FILES = ["lib.mjs", "setup.mjs", "wrangler.mjs"];
 export const COPIES = [
   ["openclaw-skill/SKILL.md", "SKILL.md"],
   ["openclaw-skill/scripts/private-site.sh", "scripts/private-site.sh"],

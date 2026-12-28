@@ -48,7 +48,7 @@ test("the copies at the repository root match openclaw-skill/", () => {
 
 test("the approval-gate scripts ship inside the skill bundle and are byte-identical to the template's scripts", () => {
   const gate = join(root, "openclaw-skill/scripts/gate");
-  assert.deepEqual(readdirSync(gate).sort(), ["doctor.mjs", "lib.mjs", "setup.mjs", "wrangler.mjs"], "the bundle holds the four gate scripts and nothing else");
+  assert.deepEqual(readdirSync(gate).sort(), ["lib.mjs", "setup.mjs", "wrangler.mjs"], "the bundle holds the three gate scripts and nothing else");
   assert.deepEqual([...GATE_FILES].sort(), readdirSync(gate).sort());
   for (const name of GATE_FILES) {
     assert.ok(readFileSync(join(gate, name)).equals(readFileSync(join(root, "scripts", name))), `openclaw-skill/scripts/gate/${name} differs from scripts/${name}. Fix: npm run skill:sync`);
@@ -64,7 +64,7 @@ test("the approval-gate scripts ship inside the skill bundle and are byte-identi
   // SKILL.md's table of "npm run X runs node scripts/Y" is true of package.json, and each bundled script it names exists.
   const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts;
   const rows = [...skill.matchAll(/^\| `npm run (\w+)` \| `([^`]+)` \| `\{baseDir\}\/scripts\/gate\/([\w.]+)` \|$/gm)];
-  assert.deepEqual(rows.map((row) => row[1]).sort(), ["check", "deploy", "doctor", "setup", "teardown", "wrangler"]);
+  assert.deepEqual(rows.map((row) => row[1]).sort(), ["check", "deploy", "setup", "teardown", "wrangler"]);
   for (const [, name, command, bundled] of rows) {
     assert.equal(scripts[name], command, `package.json "${name}" is "${scripts[name]}"`);
     assert.ok(command.includes(`scripts/${bundled}`) && GATE_FILES.includes(bundled), `${name} runs ${bundled}`);

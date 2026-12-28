@@ -34,7 +34,7 @@ TEMPLATE_FILES=(
 # The scripts that hold the approval step: they print the plan and its approval code, and act only with --approve <code>.
 # They ship inside this skill (gate/, byte copies of the template's scripts; a test fails if they differ), so the code
 # that enforces the gate is in the bundle and can be read. A new site gets these copies, not whatever the download holds.
-GATE_FILES=(scripts/setup.mjs scripts/doctor.mjs scripts/lib.mjs scripts/wrangler.mjs)
+GATE_FILES=(scripts/setup.mjs scripts/lib.mjs scripts/wrangler.mjs)
 
 say() { printf '%s\n' "$*"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.11
+
+- The bundle now holds only the three scripts that carry the approval gate (`lib.mjs`, `setup.mjs`, `wrangler.mjs`).
+  `doctor.mjs` (read-only checks of the live site) is not part of the gate and comes from the pinned template download
+  again, so the published skill has fewer scripts the scanner can only read in part (ClawScan round 8).
+
 ## 0.1.10
 
 - Security (ClawScan round 7): the scripts no longer touch Worker secrets at all (`npm run wrangler -- secret ...` is
