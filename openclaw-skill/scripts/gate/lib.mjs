@@ -1,4 +1,6 @@
-// Shared by setup and check: reading site.config.json and working out the plan. No network, no side effects.
+// Shared by setup, check, doctor and deploy/teardown: reading site.config.json, working out the plan and its approval code.
+// The first part has no network and no side effects; the part marked "looking at the live site" (used by doctor and setup)
+// asks public DNS and the site's own hostname over HTTPS, and changes nothing.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -149,7 +151,7 @@ export function explain(result) {
 
 /**
  * The Wrangler installed in this folder by `npm ci`, at exactly the version package.json pins.
- * Returns { bin, version } or { problem } with the fix. Never downloads anything: npx is not used.
+ * Returns { bin, version } or { problem } with the fix. Never downloads anything, and does not run it through the package runner.
  */
 export function localWrangler(root = process.cwd()) {
   let pinned;

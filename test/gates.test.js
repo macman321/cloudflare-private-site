@@ -104,3 +104,37 @@ test("a bare --yes, a wrong code, or a code from an older plan is refused and ru
     box.done();
   }
 });
+
+test("secrets: put and delete have a plan and a code, list is read-only, bulk and look-alikes are refused", () => {
+  const box = site({ installed: pinned });
+  try {
+    assert.equal(box.run("secret", "list").status, 0);
+    assert.deepEqual(box.calls(), ["secret list"]);
+    const plan = box.run("secret", "put", "API_KEY");
+    assert.equal(plan.status, 0, plan.stderr);
+    assert.match(plan.stdout, /^Plan: set or replace the secret API_KEY on the Worker "family-notes"/);
+    assert.match(plan.stdout, /never part of this command, this plan or the code/);
+    const code = /Approval code: ([0-9a-f]{6})/.exec(plan.stdout)[1];
+    assert.match(plan.stdout, new RegExp(`secret put API_KEY --approve ${code}`));
+    assert.equal(box.calls().length, 1, "the plan ran nothing");
+    for (const refused of [["secret", "put", "API_KEY", "--yes"], ["secret", "put", "API_KEY", "--approve", "000000"], ["secret", "delete", "API_KEY", "--approve", code], ["secret", "put", "OTHER", "--approve", code]]) {
+      assert.equal(box.run(...refused).status, 1, refused.join(" "));
+    }
+    assert.equal(box.calls().length, 1, "a bare --yes, a wrong code, a code for another operation or another name ran nothing");
+    for (const odd of [["secret", "bulk"], ["secret", "bulk", "secrets.json"], ["secret"], ["secret", "put"], ["secret", "put", "A B"], ["secret", "put", "A", "extra"], ["secret", "list", "--x"], ["secret", "put", "--help"]]) {
+      const result = box.run(...odd);
+      assert.equal(result.status, 1, odd.join(" "));
+      assert.match(result.stderr, /Other secret commands, such as bulk, are not available here/);
+    }
+    assert.equal(box.run("secret", "put", "API_KEY", "--approve", code).status, 0);
+    assert.deepEqual(box.calls(), ["secret list", "secret put API_KEY"]);
+    const deleteCode = /Approval code: ([0-9a-f]{6})/.exec(box.run("secret", "delete", "API_KEY").stdout)[1];
+    assert.notEqual(deleteCode, code, "put and delete have different codes");
+    assert.equal(box.run("secret", "delete", "API_KEY", "--approve", deleteCode).status, 0);
+    assert.equal(box.calls().at(-1), "secret delete API_KEY");
+    assert.equal(box.run("dev", "--remote").status, 1, "dev stays on this computer");
+    assert.equal(box.calls().length, 3);
+  } finally {
+    box.done();
+  }
+});

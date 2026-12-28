@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6
+
+- Security (ClawScan round 3, now that the gate scripts are readable in the bundle): `npm run wrangler -- secret put NAME`
+  and `secret delete NAME` changed the live Worker with no plan or code. They now print a plan and an approval code
+  and run only with `--approve <code>` (the value is never in the command: the owner types it at Wrangler's hidden
+  prompt). `secret list` stays read-only, `secret bulk` and other secret commands are refused, and `dev --remote` is
+  refused. Header comments in `lib.mjs` now say plainly that doctor and setup probe the live site over DNS and HTTPS.
+
 ## 0.1.5
 
 - Security: the scripts that hold the approval step (`lib.mjs`, `setup.mjs`, `wrangler.mjs`, `doctor.mjs`) now ship

@@ -8,7 +8,9 @@
 //   npm run deploy -- --approve <code>      publish public/ and the Worker to the site's hostname
 //   npm run teardown                        show exactly what would be deleted, with its code; change nothing
 //   npm run teardown -- --approve <code>    delete the Worker and its hostname (the Access application stays)
-//   npm run wrangler -- login | logout | whoami | secret put NAME | secret list | --version
+//   npm run wrangler -- secret put NAME     show the plan and its code (the value is never in the command); with --approve <code>
+//                                           the owner types the value at Wrangler's hidden prompt. secret delete NAME is the same.
+//   npm run wrangler -- login | logout | whoami | secret list | --version
 //   npm run dev                    run the Worker on this computer only
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -34,7 +36,7 @@ function countFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countFiles(join(dir, e.name)) : 1), 0);
 }
 
-const PASS_THROUGH = new Set(["login", "logout", "whoami", "secret", "dev", "--version"]);
+const PASS_THROUGH = new Set(["login", "logout", "whoami", "dev", "--version"]);
 let wranglerArgs;
 if (command === "deploy") {
   const site = siteFromWranglerConfig();
@@ -64,10 +66,36 @@ if (command === "deploy") {
     process.exit(0);
   }
   wranglerArgs = ["delete", "--name", site.name];
+} else if (command === "secret") {
+  // Listing the names is read-only. Setting or removing a secret changes the live Worker at once, so it has a plan and a
+  // code like deploy and teardown. The value itself is never part of the command, the plan or the code: Wrangler asks
+  // for it at a hidden prompt, which the site's owner types in their own terminal.
+  const [sub, name, ...extra] = args;
+  if (sub === "list" && args.length === 1) {
+    wranglerArgs = ["secret", "list"];
+  } else if ((sub === "put" || sub === "delete") && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name ?? "") && extra.length === 0) {
+    const site = siteFromWranglerConfig();
+    say(`Plan: ${sub === "put" ? "set or replace" : "remove"} the secret ${name} on the Worker "${site.name}" (https://${site.hostnames.join(", https://")}).`);
+    say(`   It takes effect on the live site at once.${sub === "delete" ? " Routes that read it will stop having it. There is no undo." : ""}`);
+    say(`   ${sub === "put" ? "Wrangler asks for the value at a hidden prompt: the site's owner types it, in their own terminal. It is never part of this command, this plan or the code." : "Wrangler asks the owner to confirm."}`);
+    const code = planCode(`secret-${sub}`, site, name);
+    say(`   Approval code: ${code}`);
+    const state = approvalState(rest, code);
+    if (state.stop) stop(state.stop);
+    if (state === "plan") {
+      say(`\nNothing was changed. After the site's owner has seen this plan and replies with the approval code, run  npm run wrangler -- secret ${sub} ${name} --approve ${code}  in their own terminal.`);
+      process.exit(0);
+    }
+    wranglerArgs = ["secret", sub, name];
+  } else {
+    stop(`secrets: use  npm run wrangler -- secret list  (names only), or  secret put NAME  /  secret delete NAME  (each shows a plan and needs its approval code). Other secret commands, such as bulk, are not available here.`);
+  }
+} else if (command === "dev" && (args.includes("--remote") || args.includes("-r"))) {
+  stop(`dev runs the Worker on this computer only. --remote would run it on Cloudflare, so it is not available here.`);
 } else if (PASS_THROUGH.has(command)) {
   wranglerArgs = [command, ...args];
 } else {
-  stop(`use  npm run deploy  or  npm run teardown  (both show a plan first), or  npm run wrangler -- login | logout | whoami | secret ... | --version.`);
+  stop(`use  npm run deploy  or  npm run teardown  (both show a plan first), or  npm run wrangler -- login | logout | whoami | secret list | secret put NAME | secret delete NAME | --version.`);
 }
 
 const wrangler = localWrangler();
