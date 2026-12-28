@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Security: fixes from the skills.sh Snyk audit. The helper script's cleanup of a half-downloaded template folder
+  now refuses an empty path, a path with `..`, or anything outside the cache folder (no bare `rm -rf` on a variable).
+
 ## 0.1.1
 
 - Wrangler is pinned to 4.172.1 (`devDependencies` + `package-lock.json`) and only run from the site folder's

@@ -1,7 +1,7 @@
 ---
 name: private-site
 description: Put a static site behind a sign-in on the user's Cloudflare domain, or take one down. Shows a plan and waits for a yes before any change.
-version: 0.1.1
+version: 0.1.2
 homepage: https://github.com/macman321/cloudflare-private-site
 metadata: {"openclaw": {"emoji": "🔒", "homepage": "https://github.com/macman321/cloudflare-private-site", "os": ["darwin", "linux"], "requires": {"bins": ["node", "npm", "git", "cf"]}}, "touches": {"cloudflare": "The user's own account, through their own browser sign-ins to cf and Wrangler: creates one Access application, deploys one Worker with one custom-domain hostname (which adds its DNS name), republishes it, and deletes that Worker on request. Every one of these needs a shown plan and the user's yes.", "credentials": "None handled by the skill: it never asks for, reads, prints or stores an API token or password.", "local": "A new site folder the user picks, Wrangler 4.172.1 installed there by npm ci from package-lock.json, and a template cache in ~/.cache/private-site (git, one pinned commit).", "network": "github.com (template), registry.npmjs.org (npm ci), the Cloudflare API via cf and Wrangler, and the site's own hostname (doctor)."}}
 ---

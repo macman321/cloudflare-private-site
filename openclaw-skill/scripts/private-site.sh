@@ -31,6 +31,18 @@ TEMPLATE_FILES=(
 say() { printf '%s\n' "$*"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
+# Remove a half-downloaded "<app>.tmp" folder. Refuses anything that is not inside the cache folder.
+remove_tmp() {
+  local target="${1:-}.tmp"
+  [ -n "${1:-}" ] && [ -n "${CACHE:-}" ] || fail "Refusing to remove: the app folder or the cache folder is empty."
+  case "$target" in
+    *..*) fail "Refusing to remove $target: the path contains '..'." ;;
+    "$CACHE"/?*) ;;
+    *) fail "Refusing to remove $target: it is not inside $CACHE." ;;
+  esac
+  rm -rf "$target"
+}
+
 # Where the template is (or will be). Prints a path; downloads nothing.
 template_dir() {
   # Installed from the project's own repository (scripts/ at its root, or openclaw-skill/scripts/
@@ -50,13 +62,13 @@ download() {
   [ -f "$app/scripts/setup.mjs" ] && return
   command -v git >/dev/null 2>&1 || fail "git is needed to download the template. Install git and try again."
   mkdir -p "$CACHE"
-  rm -rf "$app.tmp"
+  remove_tmp "$app"
   say "Downloading cloudflare-private-site ($COMMIT) into $app"
   {
     git init --quiet "$app.tmp" \
       && git -C "$app.tmp" fetch --quiet --depth 1 "$REPO" "$COMMIT" \
       && git -C "$app.tmp" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
-  } >&2 || { rm -rf "$app.tmp"; fail "Could not download the template from $REPO. Check the internet connection and try again."; }
+  } >&2 || { remove_tmp "$app"; fail "Could not download the template from $REPO. Check the internet connection and try again."; }
   mv "$app.tmp" "$app"
 }
 
