@@ -13,7 +13,7 @@ set -euo pipefail
 
 # The commit of cloudflare-private-site this skill uses. The project has no release tags yet:
 # bump this to the release commit (or switch to a tag) on every release.
-COMMIT="37590d82246ff94c120f9567c897f9337e38df24"
+COMMIT="f524678c64f4fe0b5e0d0e1c2233f60161007919"
 REPO="https://github.com/macman321/cloudflare-private-site.git"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE="${PRIVATE_SITE_HOME:-$HOME/.cache/private-site}"
