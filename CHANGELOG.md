@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9
+
+- Security (ClawScan round 6, a real bug): `npm run setup -- --approve` with no code, or an empty one, skipped the
+  approval check and went on to create the Access application and deploy, because `setup.mjs` decided "plan only" by
+  whether the word `--approve` was present instead of by the checked code. It now acts only when `approvalState` says
+  the code matches this plan, and `approvalState` itself stops on `--approve` without a code (deploy, teardown and
+  secret changes too). New tests run `setup.mjs` against a stand-in `cf` and Wrangler with a missing, empty and wrong
+  code and show nothing is created, deployed or written.
+- The helper's check of the template's `package.json` no longer exempts `skill:`-named scripts: every npm command must run
+  a bundled script (or, for `skill:sync` and `skill:check`, the repository's own sync script) or the test runner.
+
 ## 0.1.8
 
 - Security (ClawScan round 5): the remaining finding was that SKILL.md's commands (`npm run deploy`, `teardown`,

@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { localWrangler } from "../scripts/lib.mjs";
+import { approvalState, localWrangler, readApproval } from "../scripts/lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pinned = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies.wrangler;
@@ -142,5 +142,67 @@ test("secrets: put and delete have a plan and a code, list is read-only, bulk an
     assert.deepEqual(box.calls().slice(3), ["dev --port 8787", "dev"]);
   } finally {
     box.done();
+  }
+});
+
+test("an empty or missing code after --approve is not approval (it used to fall through to the plan, and setup then acted)", () => {
+  assert.deepEqual(readApproval(["--approve"]), { code: "", bareYes: false });
+  for (const argv of [["--approve"], ["--approve", ""], ["--yes", "--approve"], ["--approve", "--yes"], ["--approve", "--check"]]) {
+    const state = approvalState(argv, "abc123");
+    assert.ok(state !== "plan" && state !== "go", `${JSON.stringify(argv)} is neither the plan nor approval`);
+    assert.ok(state.stop);
+  }
+  assert.equal(approvalState([], "abc123"), "plan");
+  assert.equal(approvalState(["--approve", "abc123"], "abc123"), "go");
+  const box = site({ installed: pinned });
+  try {
+    for (const argv of [["deploy", "--approve"], ["delete", "--approve"], ["secret", "put", "API_KEY", "--approve"], ["secret", "delete", "API_KEY", "--approve", ""]]) {
+      const result = box.run(...argv);
+      assert.equal(result.status, 1, argv.join(" "));
+      assert.match(result.stderr, /--approve needs the approval code|is not the code of the plan/);
+    }
+    assert.deepEqual(box.calls(), [], "Wrangler never ran");
+  } finally {
+    box.done();
+  }
+  // setup.mjs: whether it acts is decided by the checked code (approvalState), never by the word --approve being present.
+  const setup = readFileSync(join(root, "scripts/setup.mjs"), "utf8");
+  assert.doesNotMatch(setup, /argv\.includes\("--approve"\)/);
+  assert.match(setup, /let planOnly = true;/);
+  assert.match(setup, /planOnly = state !== "go";/);
+});
+
+test("setup.mjs with --approve and no (or an empty) code creates nothing, deploys nothing and writes nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "private-site-setup-"));
+  try {
+    for (const file of ["package.json", "scripts/setup.mjs", "scripts/lib.mjs", "site.config.example.json"]) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      cpSync(join(root, file), join(dir, file));
+    }
+    writeFileSync(join(dir, "site.config.json"), JSON.stringify({ name: "family-notes", hostname: "notes.mydomain.org", allowedEmails: ["someone@mydomain.org"], allowedEmailDomains: [], sessionDuration: "24h" }));
+    mkdirSync(join(dir, "public"));
+    writeFileSync(join(dir, "public/index.html"), "hi\n");
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src/worker.js"), "export default {};\n");
+    const calls = join(dir, "calls.log");
+    mkdirSync(join(dir, "node_modules/wrangler/bin"), { recursive: true });
+    writeFileSync(join(dir, "node_modules/wrangler/package.json"), JSON.stringify({ name: "wrangler", version: pinned }));
+    writeFileSync(join(dir, "node_modules/wrangler/bin/wrangler.js"), `require("fs").appendFileSync(${JSON.stringify(calls)}, "wrangler " + process.argv.slice(2).join(" ") + "\\n");\n`);
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "bin/cf"), `#!/bin/sh\necho "cf $*" >>"${calls}"\ncase "$*" in\n  "--version"|"auth whoami") echo ok ;;\n  "zones list"*) echo '{"result":[{"name":"mydomain.org"}]}' ;;\n  "zero-trust organization get") echo '{"result":{"auth_domain":"team.cloudflareaccess.com"}}' ;;\n  "zero-trust access applications list"*) echo '{"result":[]}' ;;\n  *) echo '{"result":{"aud":"x"}}' ;;\nesac\n`, { mode: 0o755 });
+    const run = (...args) => spawnSync(process.execPath, ["scripts/setup.mjs", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}` } });
+    const log = () => (existsSync(calls) ? readFileSync(calls, "utf8") : "");
+    const plan = run();
+    assert.equal(plan.status, 0, plan.stderr + plan.stdout);
+    const code = /Approval code: ([0-9a-f]{6})/.exec(plan.stdout)[1];
+    for (const args of [["--approve"], ["--approve", ""], ["--yes"], ["--yes", "--approve"], ["--approve", "000000"], ["--approve", "--yes"]]) {
+      const result = run(...args);
+      assert.equal(result.status, 1, `setup ${JSON.stringify(args)} stops: ${result.stdout}`);
+    }
+    assert.doesNotMatch(log(), /applications create|wrangler deploy|wrangler /, "nothing was created or deployed");
+    assert.ok(!existsSync(join(dir, "wrangler.jsonc")), "wrangler.jsonc was not written");
+    assert.match(code, /^[0-9a-f]{6}$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

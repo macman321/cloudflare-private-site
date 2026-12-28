@@ -206,6 +206,7 @@ export function readApproval(argv) {
 /** "plan" (show the plan, change nothing), "go" (the code matches this plan), or { stop } with the reason. */
 export function approvalState(argv, expectedCode) {
   const { code, bareYes } = readApproval(argv);
+  if (!code && argv.includes("--approve")) return { stop: `--approve needs the approval code printed with the plan: --approve <code>. An empty or missing code is not approval. Nothing was changed.` };
   if (!code) {
     return bareYes
       ? { stop: `--yes is not enough any more. Show the site's owner the plan, and run again with  --approve <code>  using the "Approval code" printed with that plan, after they have replied with it.` }

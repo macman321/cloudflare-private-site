@@ -17,7 +17,8 @@ import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf,
 
 const run = promisify(execFile);
 const argv = process.argv.slice(2);
-const planOnly = argv.includes("--check") || !argv.includes("--approve");
+// Plan only unless the approval code below matched this exact plan. Never decided by whether the word --approve is present.
+let planOnly = true;
 const say = (line = "") => console.log(line);
 const step = (n, text) => say(`\n${n}. ${text}`);
 function stop(message) {
@@ -87,6 +88,7 @@ const code = planCode("setup", config, zone, teamDomain, existing?.name ?? null,
 if (!argv.includes("--check")) {
   const state = approvalState(argv, code);
   if (state.stop) stop(state.stop);
+  planOnly = state !== "go";
 }
 if (existing) {
   say(`   Already exists: "${existing.name}". Using it as it is.`);

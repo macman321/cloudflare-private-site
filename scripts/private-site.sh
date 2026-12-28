@@ -119,7 +119,7 @@ new_site() {
     [ -f "$app/$file" ] || fail "The template in $app is incomplete ($file is missing). Delete that folder and try again."
   done
   # Every npm command of the template must run one of the bundled scripts (scripts/*.mjs) or the test runner, nothing else.
-  node -e 'const ok = /^node (scripts\/(setup|doctor|wrangler)\.mjs( .*)?|--test test\/\*\.test\.js)$/; const scripts = require(process.argv[1]).scripts; process.exit(Object.entries(scripts).every(([name, command]) => name.startsWith("skill:") || ok.test(command)) ? 0 : 1)' "$app/package.json" 2>/dev/null \
+  node -e 'const ok = /^node (scripts\/(setup|doctor|wrangler)\.mjs( [\w=.-]+)*|scripts\/sync-skill\.mjs( --check)?|--test test\/\*\.test\.js)$/; const scripts = require(process.argv[1]).scripts; process.exit(Object.entries(scripts).every(([name, command]) => ok.test(command)) ? 0 : 1)' "$app/package.json" 2>/dev/null \
     || fail "The template's package.json does not run the bundled scripts: it has an npm command that runs something else. Nothing was changed."
   mkdir -p "$target"
   for file in "${TEMPLATE_FILES[@]}"; do
