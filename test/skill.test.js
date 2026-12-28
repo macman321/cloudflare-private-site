@@ -61,6 +61,14 @@ test("the approval-gate scripts ship inside the skill bundle and are byte-identi
   // The helper's list of gate scripts matches the bundle, and SKILL.md says where they are.
   assert.deepEqual(/GATE_FILES=\(([^)]*)\)/.exec(helperText)[1].trim().split(/\s+/).map((file) => file.replace(/^scripts\//, "")).sort(), [...GATE_FILES].sort());
   assert.match(skill, /\{baseDir\}\/scripts\/gate\//);
+  // SKILL.md's table of "npm run X runs node scripts/Y" is true of package.json, and each bundled script it names exists.
+  const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts;
+  const rows = [...skill.matchAll(/^\| `npm run (\w+)` \| `([^`]+)` \| `\{baseDir\}\/scripts\/gate\/([\w.]+)` \|$/gm)];
+  assert.deepEqual(rows.map((row) => row[1]).sort(), ["check", "deploy", "doctor", "setup", "teardown", "wrangler"]);
+  for (const [, name, command, bundled] of rows) {
+    assert.equal(scripts[name], command, `package.json "${name}" is "${scripts[name]}"`);
+    assert.ok(command.includes(`scripts/${bundled}`) && GATE_FILES.includes(bundled), `${name} runs ${bundled}`);
+  }
 });
 
 test("SKILL.md only names npm scripts that exist, and its example config is valid", () => {
@@ -136,6 +144,7 @@ function sandbox() {
     mkdirSync(dirname(join(app, file)), { recursive: true });
     writeFileSync(join(app, file), `template ${file}\n`);
   }
+  cpSync(join(root, "package.json"), join(app, "package.json"));
   // Things a real checkout may hold and that must never travel into a new site.
   for (const file of ["site.config.json", "wrangler.jsonc", ".dev.vars", ".env", "public/someone-elses-page.html", ".wrangler/state"]) {
     mkdirSync(dirname(join(app, file)), { recursive: true });
@@ -203,6 +212,13 @@ test("helper new: copies the template and nothing else, and never overwrites a f
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /incomplete \(src\/access\.js is missing\)/);
     assert.ok(!existsSync(join(box.dir, "sites/other")), "nothing is written from an incomplete template");
+    // A template whose package.json runs something other than the bundled scripts is refused before anything is written.
+    writeFileSync(join(box.app, "src/access.js"), "template src/access.js\n");
+    writeFileSync(join(box.app, "package.json"), '{"scripts": {"deploy": "node somewhere/else.mjs"}}\n');
+    const remapped = box.run(["new", "sites/other", "--approve", brokenCode]);
+    assert.equal(remapped.status, 1);
+    assert.match(remapped.stderr, /package\.json does not run the bundled scripts/);
+    assert.ok(!existsSync(join(box.dir, "sites/other")), "nothing is written when package.json runs other scripts");
   } finally {
     box.done();
   }

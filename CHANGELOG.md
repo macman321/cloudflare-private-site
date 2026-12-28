@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8
+
+- Security (ClawScan round 5): the remaining finding was that SKILL.md's commands (`npm run deploy`, `teardown`,
+  `secret put`) could not be traced to the gate, because the `npm run` names are defined in the template's
+  `package.json`, which is not in the skill bundle. Each command in SKILL.md now names the script it runs and its
+  bundled copy, SKILL.md has a table of `npm run` name to script, a test checks that table against `package.json`, and
+  `private-site.sh new` refuses a template whose `package.json` runs anything but the bundled scripts.
+
 ## 0.1.7
 
 - Security (ClawScan round 4): `dev` only accepts `--port <number>` now (an allowlist; `dev --remote=true` and every

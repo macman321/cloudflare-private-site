@@ -1,7 +1,7 @@
 ---
 name: private-site
 description: Put a static site behind a sign-in on the user's Cloudflare domain, or take one down. Shows a plan and waits for the owner's approval code before any change.
-version: 0.1.7
+version: 0.1.8
 homepage: https://github.com/macman321/cloudflare-private-site
 metadata: {"openclaw": {"emoji": "🔒", "homepage": "https://github.com/macman321/cloudflare-private-site", "os": ["darwin", "linux"], "requires": {"bins": ["node", "npm", "git", "cf"]}}, "touches": {"cloudflare": "The user's own account, through their own browser sign-ins to cf and Wrangler: creates one Access application, deploys one Worker with one custom-domain hostname (which adds its DNS name), republishes it, and deletes that Worker on request. Every one of these needs a shown plan and the owner's reply with that plan's approval code; the scripts refuse to run without it.", "credentials": "None handled by the skill: it never asks for, reads, prints or stores an API token or password.", "local": "A new site folder the user picks (its approval scripts are the copies bundled in this skill), Wrangler 4.172.1 installed there by npm ci from package-lock.json, and a template cache in ~/.cache/private-site (git, one pinned commit).", "network": "github.com (template), registry.npmjs.org (npm ci), the Cloudflare API via cf and Wrangler, and the site's own hostname (doctor)."}}
 ---
@@ -39,6 +39,20 @@ only after the user has seen that plan in this conversation and replied with its
 ahead" without the code is not enough, so ask for the code and stop until it arrives. The user can also run the
 final command themselves in their own terminal. Wrangler is only ever run from the site folder, at the pinned version
 (`npm run ...`); the skill never fetches Wrangler from the registry on the fly.
+
+### Which script each command runs
+
+The site folder's `package.json` (from the pinned template) maps each `npm run` name to one of the bundled gate
+scripts. `private-site.sh new` refuses a template whose `package.json` maps them differently, and a test checks this table.
+
+| Command | Runs | Bundled copy |
+| --- | --- | --- |
+| `npm run check` | `node scripts/setup.mjs --check` | `{baseDir}/scripts/gate/setup.mjs` |
+| `npm run setup` | `node scripts/setup.mjs` | `{baseDir}/scripts/gate/setup.mjs` |
+| `npm run doctor` | `node scripts/doctor.mjs` | `{baseDir}/scripts/gate/doctor.mjs` |
+| `npm run deploy` | `node scripts/wrangler.mjs deploy` | `{baseDir}/scripts/gate/wrangler.mjs` |
+| `npm run teardown` | `node scripts/wrangler.mjs delete` | `{baseDir}/scripts/gate/wrangler.mjs` |
+| `npm run wrangler` | `node scripts/wrangler.mjs` | `{baseDir}/scripts/gate/wrangler.mjs` |
 
 ### How the approval code is enforced
 
@@ -127,7 +141,7 @@ How long a sign-in lasts defaults to `24h` (`720h` is 30 days, `30m` half an hou
 ## 3. Make the site folder
 
 ```bash
-# Shows the plan and its approval code, and changes nothing (without --approve the script exits after printing).
+# private-site.sh is in this skill ({baseDir}/scripts/private-site.sh). Without --approve it prints the plan and its approval code and exits: nothing is changed.
 {baseDir}/scripts/private-site.sh new ~/private-sites/<name>
 ```
 
@@ -137,7 +151,7 @@ and that `npm ci` then installs Wrangler 4.172.1 and its dependencies from npm e
 lists them. Show it to the user, with its Approval code, and ask them to reply with the code. After that reply:
 
 ```bash
-# Runs only with the code printed with the plan the user has seen: the helper refuses a missing, wrong or stale code (plan_code in private-site.sh).
+# private-site.sh is in this skill ({baseDir}/scripts/private-site.sh). It computes the plan code from the folder, template commit and Wrangler version, and refuses any other code or a bare --yes.
 {baseDir}/scripts/private-site.sh new ~/private-sites/<name> --approve <code> && cd ~/private-sites/<name> && npm ci
 ```
 
@@ -199,7 +213,7 @@ is and will not change who that application lets in.
 ## 5. Set it up (only after the owner replies with the approval code)
 
 ```bash
-# Runs only with the code printed with the plan the user has seen: the script refuses a missing, wrong or stale code (gate/lib.mjs approvalState).
+# npm run setup = "node scripts/setup.mjs" (bundled: {baseDir}/scripts/gate/setup.mjs). It calls approvalState() and exits 1 unless <code> is the code of the plan just shown; a bare --yes or a stale code is refused.
 cd ~/private-sites/<name> && npm run setup -- --approve <code>
 ```
 
@@ -255,14 +269,14 @@ theirs to change. Then run `npm run doctor` again.
 Put the new files in `public/` (keep `_headers`), then show what publishing would do (this changes nothing):
 
 ```bash
-# Shows the plan and its approval code, and changes nothing (without --approve the script exits after printing).
+# npm run deploy = "node scripts/wrangler.mjs deploy" (bundled: {baseDir}/scripts/gate/wrangler.mjs). Without --approve it prints the plan and its approval code and exits: nothing is changed.
 cd ~/private-sites/<name> && npm run deploy
 ```
 
 Show the user that plan and ask them to reply with its approval code, since it publishes to their live site. After that reply:
 
 ```bash
-# Runs only with the code printed with the plan the user has seen: the script refuses a missing, wrong or stale code (gate/lib.mjs approvalState).
+# npm run deploy = "node scripts/wrangler.mjs deploy" (bundled: {baseDir}/scripts/gate/wrangler.mjs). It calls approvalState() and exits 1 unless <code> is the code of the plan just shown; a bare --yes or a stale code is refused.
 cd ~/private-sites/<name> && npm run deploy -- --approve <code>
 ```
 
@@ -272,7 +286,7 @@ Secrets a route needs have a plan and an approval code like everything else that
 (this changes nothing, and the value is never in the command):
 
 ```bash
-# Shows the plan and its approval code, and changes nothing (without --approve the script exits after printing).
+# npm run wrangler = "node scripts/wrangler.mjs" (bundled: {baseDir}/scripts/gate/wrangler.mjs). Without --approve it prints the plan and its approval code and exits: nothing is changed. The secret value is never in the command.
 cd ~/private-sites/<name> && npm run wrangler -- secret put NAME
 ```
 
@@ -287,7 +301,7 @@ code. `secret bulk` and other secret commands are refused by the script.
 First show exactly what would be deleted (this changes nothing):
 
 ```bash
-# Shows the plan and its approval code, and changes nothing (without --approve the script exits after printing).
+# npm run teardown = "node scripts/wrangler.mjs delete" (bundled: {baseDir}/scripts/gate/wrangler.mjs). Without --approve it prints the plan and its approval code and exits: nothing is changed.
 cd ~/private-sites/<name> && npm run teardown
 ```
 
@@ -295,7 +309,7 @@ It names the Worker and its hostname, says there is no undo, and says what stays
 printed and **ask: "Shall I delete it? Reply with the approval code <code> to confirm." and wait.** After their reply with that code:
 
 ```bash
-# Runs only with the code printed with the plan the user has seen: the script refuses a missing, wrong or stale code (gate/lib.mjs approvalState).
+# npm run teardown = "node scripts/wrangler.mjs delete" (bundled: {baseDir}/scripts/gate/wrangler.mjs). It calls approvalState() and exits 1 unless <code> is the code of the plan just shown; a bare --yes or a stale code is refused.
 cd ~/private-sites/<name> && npm run teardown -- --approve <code>
 ```
 
