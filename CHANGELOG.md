@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3
+
+- Security: the approval step is now enforced by the scripts, not only promised in SKILL.md (ClawScan: "commands may
+  proceed without the promised approval step"). `npm run setup`, `npm run deploy` and `npm run teardown` print their
+  plan with an **Approval code** and change nothing; they act only with `--approve <code>`, where the code belongs to
+  that exact plan (config, `public/` files, Worker code, what was found on Cloudflare). A bare `--yes`, a wrong code or
+  a code from an earlier plan is refused before anything is created, deployed or deleted. SKILL.md tells the agent to
+  ask the owner to reply with the code and never to supply it itself. The helper's local `new <folder> --yes` is unchanged.
+
 ## 0.1.2
 
 - Security: fixes from the skills.sh Snyk audit. The helper script's cleanup of a half-downloaded template folder

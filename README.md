@@ -74,8 +74,8 @@ Then:
 
 ```sh
 npm run check     # shows exactly what will happen, changes nothing
-npm run setup -- --yes   # creates the sign-in wall, deploys the site, and checks it is closed
-                         # (without --yes, setup only prints the plan, like check)
+npm run setup -- --approve <code>   # creates the sign-in wall, deploys the site, and checks it is closed
+                         # (without --approve, setup only prints the plan and its approval code, like check)
 ```
 
 Open your hostname, sign in with an allowed email, and you should see "You are in."
@@ -88,7 +88,7 @@ Open your hostname, sign in with an allowed email, and you should see "You are i
   of any framework.
 - **API routes:** add them in [`src/worker.js`](src/worker.js) where it says "your routes go here". `user.email`
   is the verified signed-in person.
-- **After a change:** `npm run deploy` shows what would be published; `npm run deploy -- --yes` publishes.
+- **After a change:** `npm run deploy` shows what would be published; `npm run deploy -- --approve <code>` publishes (the code is printed with the plan).
 - **Try it locally:** `npm run dev`. There is no Access on your own machine, so every request is refused there
   by design; to work on pages locally, open the files in `public/` with any static server.
 - **Secrets** (API keys your routes need): `npm run wrangler -- secret put NAME`. Never put them in `public/` or in a file
@@ -100,7 +100,7 @@ Open your hostname, sign in with an allowed email, and you should see "You are i
 
 There are two lists, one per lock, and both must allow a person:
 
-1. Edit `site.config.json` and run `npm run setup -- --yes` again: this updates the Worker's own list.
+1. Edit `site.config.json` and run `npm run setup -- --approve <code>` again (with the new plan's code): this updates the Worker's own list.
 2. In the Cloudflare dashboard, Zero Trust > Access > Applications > your site > Policies: add or remove the
    person there too. Setup creates this list the first time but does not edit it afterwards, so nothing you
    arranged by hand is overwritten.
@@ -139,8 +139,8 @@ Then ask, for example:
 > partner@example.org may open it.
 
 The agent checks that `cf` and Wrangler are signed in, asks for anything you did not say (it never guesses an
-email address), makes a site folder, runs `npm run check` and shows you the plan. **It runs `npm run setup -- --yes` only
-after you say yes to that plan**, then runs `npm run doctor` and reports each check; it does not call the site
+email address), makes a site folder, runs `npm run check` and shows you the plan. **It runs `npm run setup -- --approve <code>` only
+after you reply with that plan's approval code**, then runs `npm run doctor` and reports each check; it does not call the site
 private until doctor passes. It will not weaken the Worker's check, switch on `workers.dev` or preview links,
 or change an existing Access application's policies unless you tell it to. Taking the site down is also only on
 your word.
@@ -178,7 +178,7 @@ It reads `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAILS` and `ALLOWED_EMAIL
 - A brand-new hostname can take a few minutes to get its certificate. Setup waits a minute, then tells you to run
   `npm run doctor`.
 - Service tokens (machine-to-machine) are refused by the Worker on purpose: it wants a person's email.
-- To take the site down: `npm run teardown` shows what would be deleted, `npm run teardown -- --yes` deletes it;
+- To take the site down: `npm run teardown` shows what would be deleted, `npm run teardown -- --approve <code>` deletes it;
   then delete the application in Zero Trust > Access > Applications.
 
 See [SECURITY.md](SECURITY.md) for the details and how to report a problem. MIT licensed. Not affiliated with

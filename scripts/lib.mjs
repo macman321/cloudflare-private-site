@@ -1,5 +1,6 @@
 // Shared by setup and check: reading site.config.json and working out the plan. No network, no side effects.
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -166,4 +167,48 @@ export function localWrangler(root = process.cwd()) {
   }
   if (installed !== pinned) return { problem: `this folder has Wrangler ${installed}, but package.json pins ${pinned}. Fix: run  npm ci  here.` };
   return { bin: join(root, "node_modules/wrangler/bin/wrangler.js"), version: installed };
+}
+
+// ---- the approval step -------------------------------------------------------------------------------------------
+// A change (setup, deploy, teardown) runs only with  --approve <code>.  The code belongs to one exact plan: it is
+// printed with the plan, and it changes if anything the plan describes changes (the config, the files in public/, the
+// Worker code, the Cloudflare facts). So "yes" can only ever mean "yes to the plan I was shown", and an old code is
+// refused. The site's owner replies with the code; nothing can be done with a bare --yes.
+
+/** A short code for one plan: the same plan always gives the same code. */
+export function planCode(...parts) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 6);
+}
+
+/** A fingerprint of every file under the given folders (names and contents), so a changed page changes the plan. */
+export function folderFingerprint(...dirs) {
+  const hash = createHash("sha256");
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else hash.update(path).update(readFileSync(path));
+    }
+  };
+  dirs.forEach(walk);
+  return hash.digest("hex");
+}
+
+/** Reads --approve <code> from an argument list. A bare --yes is not approval. */
+export function readApproval(argv) {
+  const at = argv.indexOf("--approve");
+  return { code: at >= 0 ? String(argv[at + 1] ?? "") : "", bareYes: argv.includes("--yes") };
+}
+
+/** "plan" (show the plan, change nothing), "go" (the code matches this plan), or { stop } with the reason. */
+export function approvalState(argv, expectedCode) {
+  const { code, bareYes } = readApproval(argv);
+  if (!code) {
+    return bareYes
+      ? { stop: `--yes is not enough any more. Show the site's owner the plan, and run again with  --approve <code>  using the "Approval code" printed with that plan, after they have replied with it.` }
+      : "plan";
+  }
+  if (code !== expectedCode) return { stop: `the approval code ${code} is not the code of the plan above (${expectedCode}). The plan changed since it was shown, or the code is wrong. Nothing was changed. Show the owner this plan and ask again.` };
+  return "go";
 }

@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 // Runs the Wrangler installed in this folder (the exact version in package.json / package-lock.json).
 // It never downloads Wrangler. Publishing and deleting show what they would do and change nothing
-// unless --yes is given, which is only passed after the owner of the site has said yes.
+// unless --approve <code> is given. The code is printed with the plan and belongs to that exact plan: the owner of
+// the site replies with it after seeing the plan; a bare --yes is refused, and a stale code is refused.
 //
-//   npm run deploy                 show what would be published; change nothing
-//   npm run deploy -- --yes        publish public/ and the Worker to the site's hostname
-//   npm run teardown               show exactly what would be deleted; change nothing
-//   npm run teardown -- --yes      delete the Worker and its hostname (the Access application stays)
+//   npm run deploy                          show what would be published, with its approval code; change nothing
+//   npm run deploy -- --approve <code>      publish public/ and the Worker to the site's hostname
+//   npm run teardown                        show exactly what would be deleted, with its code; change nothing
+//   npm run teardown -- --approve <code>    delete the Worker and its hostname (the Access application stays)
 //   npm run wrangler -- login | logout | whoami | secret put NAME | secret list | --version
 //   npm run dev                    run the Worker on this computer only
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { localWrangler } from "./lib.mjs";
+import { approvalState, folderFingerprint, localWrangler, planCode } from "./lib.mjs";
 
 const [command, ...rest] = process.argv.slice(2);
-const yes = rest.includes("--yes");
-const args = rest.filter((a) => a !== "--yes");
+const args = rest.filter((a, i) => a !== "--yes" && a !== "--approve" && rest[i - 1] !== "--approve");
 const say = (line = "") => console.log(line);
 function stop(message) {
   console.error(`Stopped: ${message}`);
@@ -41,8 +41,12 @@ if (command === "deploy") {
   say(`Plan: publish to https://${site.hostnames.join(", https://")}`);
   say(`   Worker "${site.name}" (src/worker.js) and the ${countFiles("public")} files in public/ replace what is live now.`);
   say(`   The Access application, its policy and the Worker's allow-list are not changed by this.`);
-  if (!yes) {
-    say(`\nNothing was changed. After the site's owner says yes, run  npm run deploy -- --yes  to publish.`);
+  const code = planCode("deploy", site, folderFingerprint("public", "src"));
+  say(`   Approval code: ${code}`);
+  const state = approvalState(rest, code);
+  if (state.stop) stop(state.stop);
+  if (state === "plan") {
+    say(`\nNothing was changed. After the site's owner has seen this plan and replies with the approval code, run  npm run deploy -- --approve ${code}  to publish.`);
     process.exit(0);
   }
   wranglerArgs = ["deploy"];
@@ -51,8 +55,12 @@ if (command === "deploy") {
   say(`Plan: delete the Worker "${site.name}" from your Cloudflare account.`);
   say(`   This takes https://${site.hostnames.join(", https://")} offline and removes its DNS name. There is no undo.`);
   say(`   Not deleted: the Cloudflare Access application for that hostname (you delete it in Zero Trust > Access > Applications), and the files in this folder.`);
-  if (!yes) {
-    say(`\nNothing was changed. After the site's owner says yes to this exact plan, run  npm run teardown -- --yes  to delete it.`);
+  const code = planCode("delete", site);
+  say(`   Approval code: ${code}`);
+  const state = approvalState(rest, code);
+  if (state.stop) stop(state.stop);
+  if (state === "plan") {
+    say(`\nNothing was changed. After the site's owner has seen this exact plan and replies with the approval code, run  npm run teardown -- --approve ${code}  to delete it.`);
     process.exit(0);
   }
   wranglerArgs = ["delete", "--name", site.name];

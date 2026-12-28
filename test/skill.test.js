@@ -57,7 +57,7 @@ test("SKILL.md only names npm scripts that exist, and its example config is vali
 
 test("SKILL.md keeps its promises in writing: ask first, never guess, prove before saying private", () => {
   for (const rule of [
-    /Never run `npm run setup -- --yes` until the user has seen the plan/,
+    /Never run `npm run setup -- --approve <code>` until the user has seen the plan/,
     /Never guess or add an email address/,
     /Report the site as private only after `npm run doctor` has passed every check/,
     /Never weaken the Worker's check/,
@@ -68,12 +68,12 @@ test("SKILL.md keeps its promises in writing: ask first, never guess, prove befo
     /Site can't be found/,
   ]) assert.match(skill, rule);
   // Setup is only ever shown after the step that asks for the user's yes.
-  assert.ok(skill.indexOf("&& npm run setup -- --yes") > skill.indexOf("Shall I set it up?"));
+  assert.ok(skill.indexOf("&& npm run setup -- --approve <code>") > skill.indexOf("Shall I set it up?"));
   // Deleting is only shown after its own plan and question.
-  assert.ok(skill.indexOf("&& npm run teardown -- --yes") > skill.indexOf("Shall I delete it?"));
+  assert.ok(skill.indexOf("&& npm run teardown -- --approve <code>") > skill.indexOf("Shall I delete it?"));
   assert.ok(skill.indexOf("Shall I delete it?") > skill.indexOf("&& npm run teardown\n"));
-  // Every command that changes something carries --yes, and is never shown without its plan command first.
-  for (const [plan, act] of [["&& npm run deploy\n", "&& npm run deploy -- --yes"], ["new ~/private-sites/<name>\n", "new ~/private-sites/<name> --yes"]]) {
+  // Every command that changes something carries its approval code (or --yes for the local folder), and is never shown without its plan command first.
+  for (const [plan, act] of [["&& npm run deploy\n", "&& npm run deploy -- --approve <code>"], ["new ~/private-sites/<name>\n", "new ~/private-sites/<name> --yes"]]) {
     assert.ok(skill.indexOf(act) > skill.indexOf(plan), `${act} comes after ${plan.trim()}`);
   }
 });

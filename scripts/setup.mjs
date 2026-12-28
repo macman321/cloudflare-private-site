@@ -7,14 +7,17 @@
 //
 //   npm run check            show the plan, change nothing
 //   npm run setup            the same: show the plan, change nothing
-//   npm run setup -- --yes   do it (only after the site's owner has seen the plan and said yes)
+//   npm run setup -- --approve <code>
+//                            do it: the code is printed with the plan; the site's owner replies with it after seeing
+//                            that plan. A bare --yes is refused, and so is a code from an older plan.
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf, probe, explain, localWrangler } from "./lib.mjs";
+import { loadConfig, accessApplication, wranglerConfig, zoneCandidates, parseCf, probe, explain, localWrangler, approvalState, folderFingerprint, planCode } from "./lib.mjs";
 
 const run = promisify(execFile);
-const planOnly = process.argv.includes("--check") || !process.argv.includes("--yes");
+const argv = process.argv.slice(2);
+const planOnly = argv.includes("--check") || !argv.includes("--approve");
 const say = (line = "") => console.log(line);
 const step = (n, text) => say(`\n${n}. ${text}`);
 function stop(message) {
@@ -79,6 +82,12 @@ step(2, "Cloudflare Access application (the sign-in wall)");
 const wanted = accessApplication(config);
 const existing = (await cf(["zero-trust", "access", "applications", "list", "--domain", config.hostname, "--exact"]).catch(() => [])).find?.((app) => app.domain === config.hostname);
 let aud = existing?.aud;
+// The approval code belongs to this exact plan. It is checked here, before anything is created.
+const code = planCode("setup", config, zone, teamDomain, existing?.name ?? null, wranglerTool.version, folderFingerprint("public", "src"));
+if (!argv.includes("--check")) {
+  const state = approvalState(argv, code);
+  if (state.stop) stop(state.stop);
+}
 if (existing) {
   say(`   Already exists: "${existing.name}". Using it as it is.`);
   say(`   Note: this script does not change who an existing application lets in. The Worker still only serves the people in site.config.json; to change the sign-in wall itself, edit the application in Zero Trust > Access > Applications.`);
@@ -95,7 +104,8 @@ if (existing) {
 step(3, "Worker");
 if (planOnly) {
   say(`   Would write wrangler.jsonc and deploy "${config.name}" to ${config.hostname} (workers.dev address and preview links off).`);
-  say(`\nNothing was changed. After the site's owner says yes to this plan, run  npm run setup -- --yes  to do it.`);
+  say(`   Approval code: ${code}`);
+  say(`\nNothing was changed. After the site's owner has seen this plan and replies with the approval code, run  npm run setup -- --approve ${code}  to do it.`);
   process.exit(0);
 }
 const wrangler = wranglerConfig(config, { teamDomain, aud, compatibilityDate: new Date().toISOString().slice(0, 10) });
