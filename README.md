@@ -149,6 +149,12 @@ The skill is [`openclaw-skill/SKILL.md`](openclaw-skill/SKILL.md) with one helpe
 Cloudflare. The `SKILL.md` and `scripts/private-site.sh` at the top of the repository are copies, kept in step
 by `npm run skill:sync`; `npm test` fails if they differ.
 
+The scripts that hold the approval step (`scripts/lib.mjs`, `setup.mjs`, `wrangler.mjs`, `doctor.mjs`) also ship
+inside the skill, in [`openclaw-skill/scripts/gate/`](openclaw-skill/scripts/gate/), as byte copies, so anyone who
+installs or reviews the skill can read the code that refuses to deploy, set up or delete without the plan's approval
+code. `private-site.sh new` puts those bundled copies into the new site folder, so they are what runs. `npm run
+skill:sync` refreshes them from `scripts/`, and `npm test` fails if a copy differs.
+
 ## Use just the check in your own Worker
 
 [`src/access.js`](src/access.js) has no dependencies. Copy it and:

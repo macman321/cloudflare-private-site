@@ -31,6 +31,11 @@ TEMPLATE_FILES=(
   test/access.test.js test/lib.test.js test/worker.test.js test/gates.test.js
 )
 
+# The scripts that hold the approval step: they print the plan and its approval code, and act only with --approve <code>.
+# They ship inside this skill (gate/, byte copies of the template's scripts; a test fails if they differ), so the code
+# that enforces the gate is in the bundle and can be read. A new site gets these copies, not whatever the download holds.
+GATE_FILES=(scripts/setup.mjs scripts/doctor.mjs scripts/lib.mjs scripts/wrangler.mjs)
+
 say() { printf '%s\n' "$*"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
@@ -118,8 +123,23 @@ new_site() {
     mkdir -p "$target/$(dirname "$file")"
     cp "$app/$file" "$target/$file"
   done
+  install_gate "$app" "$target"
   say "Site folder ready: $(cd "$target" && pwd)"
   say "Next: write site.config.json there, put the pages in public/, then run: npm run check"
+}
+
+# Put the bundled gate scripts into a new site folder. Installed from the repository root there is no gate/ folder
+# (the template's scripts are the repository's own, right there), so nothing is replaced.
+install_gate() {
+  local app="$1" target="$2" file src
+  [ -d "$HERE/gate" ] || return 0
+  for file in "${GATE_FILES[@]}"; do
+    src="$HERE/gate/$(basename "$file")"
+    [ -f "$src" ] || fail "This skill is incomplete: $src is missing. Reinstall the skill."
+    cmp -s "$src" "$app/$file" || say "Note: the template's $file differs from the copy bundled with this skill; the bundled copy is used." >&2
+    cp "$src" "$target/$file"
+    cmp -s "$src" "$target/$file" || fail "Could not copy $file into $target exactly. Nothing more was done."
+  done
 }
 
 requirements() {

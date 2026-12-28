@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5
+
+- Security: the scripts that hold the approval step (`lib.mjs`, `setup.mjs`, `wrangler.mjs`, `doctor.mjs`) now ship
+  inside the published skill, in `scripts/gate/`, as byte copies of the template's scripts. Before, they were only in
+  the template the helper downloads, so a scanner reading the skill bundle could not see that deploy, teardown and setup
+  refuse to run without the plan's approval code (ClawScan round 3: "skip the promised plan and owner approval step").
+  `private-site.sh new` installs the bundled copies into the new site folder, so the bundled code is what runs, and says
+  so if the download differs. `npm test` fails if a bundled copy differs from `scripts/`. Display name: Cloudflare Private Site.
+
 ## 0.1.4
 
 - Security: the helper's `new <folder>` now uses the same plan-bound approval code as setup, deploy and teardown

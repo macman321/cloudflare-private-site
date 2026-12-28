@@ -8,7 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIES, drift } from "../scripts/sync-skill.mjs";
+import { COPIES, GATE_FILES, drift } from "../scripts/sync-skill.mjs";
 import { validateConfig } from "../scripts/lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -43,7 +43,24 @@ test("SKILL.md header: name, a short description, homepage and one-line metadata
 
 test("the copies at the repository root match openclaw-skill/", () => {
   assert.deepEqual(drift(), [], 'run "npm run skill:sync"');
-  for (const [, path] of skill.matchAll(/\{baseDir\}\/(scripts\/[\w.-]+)/g)) assert.ok(COPIES.some(([, to]) => to === path), `${path} is not copied to the root`);
+  for (const [, path] of skill.matchAll(/\{baseDir\}\/(scripts\/[\w.-]+)(?![\w.\/-])/g)) assert.ok(COPIES.some(([, to]) => to === path), `${path} is not copied to the root`);
+});
+
+test("the approval-gate scripts ship inside the skill bundle and are byte-identical to the template's scripts", () => {
+  const gate = join(root, "openclaw-skill/scripts/gate");
+  assert.deepEqual(readdirSync(gate).sort(), ["doctor.mjs", "lib.mjs", "setup.mjs", "wrangler.mjs"], "the bundle holds the four gate scripts and nothing else");
+  assert.deepEqual([...GATE_FILES].sort(), readdirSync(gate).sort());
+  for (const name of GATE_FILES) {
+    assert.ok(readFileSync(join(gate, name)).equals(readFileSync(join(root, "scripts", name))), `openclaw-skill/scripts/gate/${name} differs from scripts/${name}. Fix: npm run skill:sync`);
+  }
+  // What a reader of the bundle needs to see is really in it: the code that refuses to act without the plan's code.
+  const lib = readFileSync(join(gate, "lib.mjs"), "utf8");
+  assert.match(lib, /export function planCode/);
+  assert.match(lib, /export function approvalState/);
+  for (const name of ["setup.mjs", "wrangler.mjs"]) assert.match(readFileSync(join(gate, name), "utf8"), /approvalState\(/, `${name} calls the check`);
+  // The helper's list of gate scripts matches the bundle, and SKILL.md says where they are.
+  assert.deepEqual(/GATE_FILES=\(([^)]*)\)/.exec(helperText)[1].trim().split(/\s+/).map((file) => file.replace(/^scripts\//, "")).sort(), [...GATE_FILES].sort());
+  assert.match(skill, /\{baseDir\}\/scripts\/gate\//);
 });
 
 test("SKILL.md only names npm scripts that exist, and its example config is valid", () => {
@@ -164,6 +181,11 @@ test("helper new: copies the template and nothing else, and never overwrites a f
     assert.match(made.stdout, /Site folder ready: .*sites\/my notes\nNext: write site\.config\.json there/);
     assert.deepEqual(listing(join(box.dir, "sites/my notes")), [...TEMPLATE].sort());
     assert.equal(readFileSync(join(box.dir, "sites/my notes/src/worker.js"), "utf8"), "template src/worker.js\n");
+    // The scripts that hold the approval step come from the skill bundle, not from the downloaded template (whose stand-ins differ here).
+    for (const name of GATE_FILES) {
+      assert.ok(readFileSync(join(box.dir, "sites/my notes/scripts", name)).equals(readFileSync(join(root, "openclaw-skill/scripts/gate", name))), `scripts/${name} in the new site is the bundled copy`);
+    }
+    assert.match(made.stderr, /Note: the template's scripts\/lib\.mjs differs from the copy bundled with this skill; the bundled copy is used\./);
 
     const again = box.run(["new", "sites/my notes", "--approve", code]);
     assert.equal(again.status, 1);
